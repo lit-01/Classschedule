@@ -32,6 +32,17 @@ Dialog {
     // 删除要按两下：第一下变「确认删除」，3 秒内没再按就复位
     property bool confirmDelete: false
 
+    // 删除只作用在「哪几周」这个范围上，默认就是本周 ——
+    // 想停一周课，进来按两下就完事；想一次删一段，把两个框改了再删。
+    // weekOptions 的下标正好等于周号（0 那个是「—」），所以直接拿下标当周号。
+    readonly property int deleteFromWeek: Math.max(1, Math.min(delFromBox.currentIndex,
+                                                               delToBox.currentIndex))
+    readonly property int deleteToWeek: Math.max(1, Math.max(delFromBox.currentIndex,
+                                                             delToBox.currentIndex))
+
+    // 删完 3 秒内给个回执（还剩下几周要上），免得看不出倒底删掉没有
+    property string statusText: ""
+
     // 校验没过的提示。不用改 placeholderText 是因为那样会把绑定打断，
     // 之后新建/编辑切换时那行提示就乱了。
     property string errorText: ""
@@ -66,6 +77,44 @@ Dialog {
         return qsTr("第 %1 大节%2").arg(span).arg(t)
     }
 
+    // 删除范围写成人话：「第 14 周」/「第 5—8 周」
+    readonly property string deleteRangeText: editor.deleteFromWeek === editor.deleteToWeek
+        ? qsTr("第 %1 周").arg(editor.deleteFromWeek)
+        : qsTr("第 %1—%2 周").arg(editor.deleteFromWeek).arg(editor.deleteToWeek)
+
+    // 起止框拖反了也不会删错：真要动手时上下自动对调
+    function resetDeleteRange() {
+        const w = Math.max(1, Math.min(25, editor.currentWeek))
+        if (delFromBox) {
+            delFromBox.currentIndex = w
+            delToBox.currentIndex = w
+        }
+        editor.statusText = ""
+    }
+
+    // 按现在两个框的值，真正把这一段周次从课里摘掉
+    function removeRange() {
+        const from = editor.deleteFromWeek
+        const to = editor.deleteToWeek
+
+        const left = courseModel.removeWeeks(editor.editId, from, to, editor.totalWeeks)
+
+        if (left <= 0) {
+            // 一周都不剩了 —— 整门课已经从表上消失，框也该关掉
+            editor.close()
+            return
+        }
+
+        // 还有别的周要上：把框里的数据重新读一遍（周次已经变了），
+        // 顺便告诉用户还剩几周，别让他以为只删了名字
+        const keepId = editor.editId
+        editor.openEdit(keepId)
+        editor.statusText = from === to
+            ? qsTr("已删掉第 %1 周，这门课还剩 %2 周要上").arg(from).arg(left)
+            : qsTr("已删掉第 %1—%2 周，这门课还剩 %3 周要上").arg(from).arg(to).arg(left)
+        statusTimer.restart()
+    }
+
     modal: true
     anchors.centerIn: parent
     width: 340
@@ -83,6 +132,7 @@ Dialog {
         editor.originalWeeksLabel = ""
         editor.rangeTouched = false
         editor.confirmDelete = false
+        editor.statusText = ""
 
         const s = Math.max(1, Math.min(courseModel.maxSections, section))
         editor.anchorStart = s
@@ -111,6 +161,7 @@ Dialog {
         editor.errorText = ""
         editor.confirmDelete = false
         editor.rangeTouched = false
+        editor.statusText = ""
         editor.originalWeeks = (c.weeks && c.weeks.length > 0) ? c.weeks.slice() : []
         editor.originalWeeksLabel = c.weeksLabel !== undefined ? c.weeksLabel : ""
 
@@ -128,6 +179,9 @@ Dialog {
 
         // 反推该落在哪个范围档上，让用户一眼看懂这门课是怎么排的
         rangeBox.currentIndex = editor.detectRange(c)
+
+        // 删除范围默认落在本周：想停这一周的课，进来按两下删除就完了
+        editor.resetDeleteRange()
 
         editor.open()
     }
@@ -258,158 +312,238 @@ Dialog {
         editor.close()
     }
 
-    contentItem: GridLayout {
-        columns: 2
-        columnSpacing: 10
-        rowSpacing: 10
+    // 内容最多能占多高。行数一多（改已有课会多出周次 / 单双周 / 删除范围三行），
+    // 小屏上整框会顶出窗口、底部按钮被切掉，所以超过这个高度就让它滚动。
+    readonly property real maxContentHeight:
+        Math.max(260, (editor.parent ? editor.parent.height : 820) - 220)
+
+    contentItem: ScrollView {
+        id: contentScroll
+
         width: editor.availableWidth
+        contentWidth: availableWidth
+        implicitHeight: Math.min(content.implicitHeight, editor.maxContentHeight)
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
-        Label {
-            text: qsTr("课程名")
-            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-        }
-        TextField {
-            id: nameField
-            Layout.fillWidth: true
-            // Material 会把 placeholder 当浮动标签顶在框上方，编辑已有课程时
-            // 值已经填着，那句提示就多余了 —— 只在新建时给
-            placeholderText: editor.editId > 0 ? "" : qsTr("例如：高等数学")
-        }
+        ColumnLayout {
+            id: content
+            width: contentScroll.availableWidth
+            spacing: 0
 
-        Label {
-            text: qsTr("老师")
-            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-        }
-        TextField {
-            id: teacherField
-            Layout.fillWidth: true
-            placeholderText: editor.editId > 0 ? "" : qsTr("选填")
-        }
+            GridLayout {
+                columns: 2
+                columnSpacing: 10
+                rowSpacing: 8
+                width: content.width
 
-        Label {
-            text: qsTr("地点")
-            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-        }
-        TextField {
-            id: roomField
-            Layout.fillWidth: true
-            placeholderText: editor.editId > 0 ? "" : qsTr("选填")
-        }
+            Label {
+                text: qsTr("课程名")
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+            }
+            TextField {
+                id: nameField
+                Layout.fillWidth: true
+                // Material 会把 placeholder 当浮动标签顶在框上方，编辑已有课程时
+                // 值已经填着，那句提示就多余了 —— 只在新建时给
+                placeholderText: editor.editId > 0 ? "" : qsTr("例如：高等数学")
+            }
 
-        Label {
-            text: qsTr("类型")
-            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-        }
-        ComboBox {
-            id: categoryBox
-            Layout.fillWidth: true
-            model: editor.categoryOptions
-        }
+            Label {
+                text: qsTr("老师")
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+            }
+            TextField {
+                id: teacherField
+                Layout.fillWidth: true
+                placeholderText: editor.editId > 0 ? "" : qsTr("选填")
+            }
 
-        Label {
-            text: qsTr("星期")
-            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-        }
-        ComboBox {
-            id: dayBox
-            Layout.fillWidth: true
-            model: [qsTr("周一"), qsTr("周二"), qsTr("周三"), qsTr("周四"),
-                    qsTr("周五"), qsTr("周六"), qsTr("周日")]
-        }
+            Label {
+                text: qsTr("地点")
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+            }
+            TextField {
+                id: roomField
+                Layout.fillWidth: true
+                placeholderText: editor.editId > 0 ? "" : qsTr("选填")
+            }
 
-        // ---------- 节次：只读，位置由点在哪一格决定 ----------
-        Label {
-            text: qsTr("节次")
-            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-        }
-        Label {
-            Layout.fillWidth: true
-            Layout.alignment: Qt.AlignVCenter
-            text: editor.sectionText
-            font.pixelSize: 13
-            color: "#37474F"
-            elide: Text.ElideRight
-        }
-
-        // ---------- 上课范围：整学期 / 单双周 / 本日 / 自定义 ----------
-        Label {
-            text: qsTr("范围")
-            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-        }
-        ComboBox {
-            id: rangeBox
-            Layout.fillWidth: true
-            model: editor.rangeOptions
-            onActivated: editor.rangeTouched = true
-        }
-
-        // 只有选「自定义」才露出起止周和单双周
-        Label {
-            text: qsTr("周次")
-            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-            visible: editor.customRange
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 4
-            visible: editor.customRange
-
+            Label {
+                text: qsTr("类型")
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+            }
             ComboBox {
-                id: startWeekBox
-                Layout.preferredWidth: 74
-                model: editor.weekOptions
-                displayText: editor.weekOptions[currentIndex] === 0
-                             ? "—" : String(editor.weekOptions[currentIndex])
+                id: categoryBox
+                Layout.fillWidth: true
+                model: editor.categoryOptions
+            }
+
+            Label {
+                text: qsTr("星期")
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+            }
+            ComboBox {
+                id: dayBox
+                Layout.fillWidth: true
+                model: [qsTr("周一"), qsTr("周二"), qsTr("周三"), qsTr("周四"),
+                        qsTr("周五"), qsTr("周六"), qsTr("周日")]
+            }
+
+            // ---------- 节次：只读，位置由点在哪一格决定 ----------
+            Label {
+                text: qsTr("节次")
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
             }
             Label {
-                text: "—"
-                color: "#90A4AE"
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                text: editor.sectionText
+                font.pixelSize: 13
+                color: "#37474F"
+                elide: Text.ElideRight
+            }
+
+            // ---------- 上课范围：整学期 / 单双周 / 本日 / 自定义 ----------
+            Label {
+                text: qsTr("范围")
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
             }
             ComboBox {
-                id: endWeekBox
-                Layout.preferredWidth: 74
-                model: editor.weekOptions
-                displayText: editor.weekOptions[currentIndex] === 0
-                             ? "—" : String(editor.weekOptions[currentIndex])
+                id: rangeBox
+                Layout.fillWidth: true
+                model: editor.rangeOptions
+                onActivated: editor.rangeTouched = true
             }
-            Item { Layout.fillWidth: true }
-        }
 
-        Label {
-            text: qsTr("单双周")
-            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-            visible: editor.customRange
-        }
-        ComboBox {
-            id: weekTypeBox
-            Layout.fillWidth: true
-            visible: editor.customRange
-            model: [qsTr("每周"), qsTr("单周"), qsTr("双周")]
-        }
+            // 只有选「自定义」才露出起止周。单双周挤在同一行 ——
+            // 编辑框本来就长，多一行小屏上就得滚动才看得见「删除范围」。
+            Label {
+                text: qsTr("周次")
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                visible: editor.customRange
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                visible: editor.customRange
 
-        // 断开的周次（导课进来的）在自定义档下说一句，免得用户以为被改了
-        Label {
-            Layout.columnSpan: 2
-            Layout.fillWidth: true
-            visible: editor.customRange && editor.originalWeeks.length > 0
-                     && !editor.rangeTouched
-            text: qsTr("原课表周次：%1（不动上面就会原样保留）")
-                      .arg(editor.originalWeeksLabel.length > 0
-                           ? editor.originalWeeksLabel
-                           : editor.originalWeeks.join("、"))
-            font.pixelSize: 11
-            color: "#90A4AE"
-            wrapMode: Text.WordWrap
-        }
+                ComboBox {
+                    id: startWeekBox
+                    Layout.preferredWidth: 70
+                    // Material 的 ComboBox 左右各留一大截给浮动标签，
+                    // 不压下来的话「16」会被箭头挤掉一半只剩「1」
+                    leftPadding: 6
+                    rightPadding: 0
+                    model: editor.weekOptions
+                    displayText: editor.weekOptions[currentIndex] === 0
+                                 ? "—" : String(editor.weekOptions[currentIndex])
+                }
+                Label {
+                    text: "—"
+                    color: "#90A4AE"
+                }
+                ComboBox {
+                    id: endWeekBox
+                    Layout.preferredWidth: 70
+                    leftPadding: 5
+                    rightPadding: 4
+                    model: editor.weekOptions
+                    displayText: editor.weekOptions[currentIndex] === 0
+                                 ? "—" : String(editor.weekOptions[currentIndex])
+                }
+                ComboBox {
+                    id: weekTypeBox
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 66
+                    leftPadding: 5
+                    rightPadding: 4
+                    model: [qsTr("每周"), qsTr("单周"), qsTr("双周")]
+                }
+            }
 
-        Label {
-            Layout.columnSpan: 2
-            Layout.fillWidth: true
-            visible: editor.errorText.length > 0
-            text: editor.errorText
-            font.pixelSize: 12
-            color: "#E53935"
-            wrapMode: Text.WordWrap
+            // ---------- 删除范围：只删这一段的课，别的周照上 ----------
+            // 默认本周。停一周课不用改这里，直接按「删除」；
+            // 想一次删一段，把两个框改成想要的起止再删。
+            Label {
+                text: qsTr("删除范围")
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                visible: editor.editId > 0
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                visible: editor.editId > 0
+
+                ComboBox {
+                    id: delFromBox
+                    Layout.preferredWidth: 90
+                    leftPadding: 5
+                    rightPadding: 4
+                    model: editor.weekOptions
+                    displayText: qsTr("%1 周").arg(editor.weekOptions[currentIndex])
+                }
+                Label {
+                    text: "—"
+                    color: "#90A4AE"
+                }
+                ComboBox {
+                    id: delToBox
+                    Layout.preferredWidth: 90
+                    leftPadding: 5
+                    rightPadding: 4
+                    model: editor.weekOptions
+                    displayText: qsTr("%1 周").arg(editor.weekOptions[currentIndex])
+                }
+                Item { Layout.fillWidth: true }
+            }
+
+            Label {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                visible: editor.editId > 0
+                text: qsTr("只会删掉 %1 的课，其他周照旧；删空才整门消失。")
+                          .arg(editor.deleteRangeText)
+                font.pixelSize: 11
+                color: "#90A4AE"
+                wrapMode: Text.WordWrap
+            }
+
+            // 删完的回执
+            Label {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                visible: editor.statusText.length > 0
+                text: editor.statusText
+                font.pixelSize: 11
+                color: "#2E7D32"
+                wrapMode: Text.WordWrap
+            }
+
+            // 断开的周次（导课进来的）在自定义档下说一句，免得用户以为被改了
+            Label {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                visible: editor.customRange && editor.originalWeeks.length > 0
+                         && !editor.rangeTouched
+                text: qsTr("原课表周次：%1（不动上面就会原样保留）")
+                          .arg(editor.originalWeeksLabel.length > 0
+                               ? editor.originalWeeksLabel
+                               : editor.originalWeeks.join("、"))
+                font.pixelSize: 11
+                color: "#90A4AE"
+                wrapMode: Text.WordWrap
+            }
+
+            Label {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                visible: editor.errorText.length > 0
+                text: editor.errorText
+                font.pixelSize: 12
+                color: "#E53935"
+                wrapMode: Text.WordWrap
+            }
+            }
         }
     }
 
@@ -429,8 +563,8 @@ Dialog {
                     confirmTimer.restart()
                     return
                 }
-                courseModel.removeCourse(editor.editId)
-                editor.close()
+                // 第二下才真删 —— 只删「删除范围」里那几周，不是整门课
+                editor.removeRange()
             }
         }
 
@@ -438,6 +572,12 @@ Dialog {
             id: confirmTimer
             interval: 3000
             onTriggered: editor.confirmDelete = false
+        }
+
+        Timer {
+            id: statusTimer
+            interval: 5000
+            onTriggered: editor.statusText = ""
         }
 
         Item { Layout.fillWidth: true }

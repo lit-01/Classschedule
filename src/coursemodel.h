@@ -83,6 +83,12 @@ public:
     Q_INVOKABLE int addCourse(const QVariantMap &data);
     Q_INVOKABLE void updateCourse(int id, const QVariantMap &data);
     Q_INVOKABLE void removeCourse(int id);
+
+    // 只删掉 from..to 这几周的课，课本身（名字 / 老师 / 地点）留着，其他周照上。
+    // 删到一个周都不剩了，才把整门课从表上摘掉。
+    // semesterWeeks 只用来给「没填周次 = 每周都上」的老课兜底，展开成 1..semesterWeeks。
+    // 返回剩下的周数：0 = 整门课没了，<0 = 找不到这门课。
+    Q_INVOKABLE int removeWeeks(int id, int fromWeek, int toWeek, int semesterWeeks = 20);
     Q_INVOKABLE void clearAll();
     Q_INVOKABLE QVariantMap getCourse(int id) const;
     Q_INVOKABLE void seedDemo();

@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
+#include <QStringList>
 
 #include <algorithm>
 
@@ -84,6 +85,50 @@ QVariantMap courseToMap(const Course &c)
     m.insert(QStringLiteral("weeksLabel"), c.weeksLabel);
     m.insert(QStringLiteral("color"), c.color.name(QColor::HexRgb));
     return m;
+}
+
+// 一串周次缩成一行字，跟教务系统那种写法一样：
+//   全同奇偶的等差错开 → "1-15周(单)"
+//   其余按连续段合并   → "1-13,15-16周"
+// 删掉中间几周之后要靠它重新生成 weeksLabel（原来那句原文已经不准了）。
+QString formatWeeks(const QList<int> &ws)
+{
+    if (ws.isEmpty())
+        return {};
+
+    if (ws.size() >= 2) {
+        const bool odd = ws.first() % 2 == 1;
+        bool parityRun = true;
+        for (int i = 1; i < ws.size(); ++i) {
+            if (ws.at(i) - ws.at(i - 1) != 2 || (ws.at(i) % 2 == 1) != odd) {
+                parityRun = false;
+                break;
+            }
+        }
+        if (parityRun) {
+            return QStringLiteral("%1-%2周(%3)")
+                .arg(ws.first())
+                .arg(ws.last())
+                .arg(odd ? QStringLiteral("单") : QStringLiteral("双"));
+        }
+    }
+
+    QStringList parts;
+    int from = ws.first();
+    int to = from;
+    for (int i = 1; i < ws.size(); ++i) {
+        const int w = ws.at(i);
+        if (w == to + 1) {
+            to = w;
+            continue;
+        }
+        parts << (from == to ? QString::number(from)
+                             : QStringLiteral("%1-%2").arg(from).arg(to));
+        from = to = w;
+    }
+    parts << (from == to ? QString::number(from)
+                         : QStringLiteral("%1-%2").arg(from).arg(to));
+    return parts.join(QLatin1Char(',')) + QStringLiteral("周");
 }
 
 } // namespace
@@ -295,6 +340,65 @@ void CourseModel::removeCourse(int id)
 
     refreshColors();
     save();
+    emit emptyChanged();
+}
+
+int CourseModel::removeWeeks(int id, int fromWeek, int toWeek, int semesterWeeks)
+{
+    const int row = indexOfId(id);
+    if (row < 0)
+        return -1;
+
+    if (fromWeek > toWeek)
+        std::swap(fromWeek, toWeek);
+
+    const Course &c = m_courses.at(row);
+
+    // 先把「这门课到底上哪些周」展开成一张明确的表。
+    // 有精确周次就用它；只有起止周就按起止 + 单双周铺开；
+    // 什么周次都没填（老数据 = 每周都上）就按整学期铺。
+    QList<int> live;
+    if (!c.weeks.isEmpty()) {
+        live = c.weeks;
+    } else if (c.startWeek > 0 && c.endWeek > 0) {
+        for (int w = c.startWeek; w <= c.endWeek; ++w) {
+            if (c.activeInWeek(w))
+                live.append(w);
+        }
+    } else {
+        for (int w = 1; w <= qMax(semesterWeeks, toWeek); ++w)
+            live.append(w);
+    }
+
+    QList<int> left;
+    for (int w : live) {
+        if (w < fromWeek || w > toWeek)
+            left.append(w);
+    }
+
+    // 一周都不剩了 —— 这门课就彻底没了
+    if (left.isEmpty()) {
+        beginRemoveRows(QModelIndex(), row, row);
+        m_courses.removeAt(row);
+        endRemoveRows();
+        refreshColors();
+        save();
+        emit emptyChanged();
+        return 0;
+    }
+
+    // 还有别的周要上：把这门课的周次收窄成剩下的那些，
+    // 单双周这种「规则」表达不了中间被挖掉一段的情况，所以一律落成精确周次。
+    Course &edit = m_courses[row];
+    edit.weeks = left;
+    edit.startWeek = left.first();
+    edit.endWeek = left.last();
+    edit.weekType = 0;
+    edit.weeksLabel = formatWeeks(left);
+
+    emit dataChanged(index(row), index(row));
+    save();
+    return static_cast<int>(left.size());
 }
 
 void CourseModel::clearAll()
