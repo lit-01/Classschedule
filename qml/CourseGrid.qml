@@ -13,6 +13,9 @@ Item {
     // 学期起始日改了之后，靠它把表头日期重算一遍
     property int revision: 0
 
+    // 长按左边节次栏 —— 改这套作息（整个学期通用，不是单天单节）
+    signal sectionTimesLongPressed()
+
     // 一次课 = 两小节，所以一天只有 5 大节。
     // 每行左边标上这堂课的起止时间 —— 这份时间存在 sectionTimes 里（QSettings），
     // 点顶栏年月进的「课表设置」能改，改完全表立刻跟着变。
@@ -114,6 +117,8 @@ Item {
         Row {
             // 左侧节次：第 N 大节 + 这堂课的起止时间
             Column {
+                id: sectionColumn
+
                 Repeater {
                     model: grid.maxSections
 
@@ -141,6 +146,11 @@ Item {
                             }
                         }
                     }
+                }
+
+                // 长按这一列进「本学期作息」。点一下不改，防误触。
+                TapHandler {
+                    onLongPressed: grid.sectionTimesLongPressed()
                 }
             }
 
