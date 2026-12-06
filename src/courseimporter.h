@@ -6,6 +6,7 @@
 #include <QVariantList>
 
 class AiImporter;
+class CalendarData;
 class CourseModel;
 
 // 导课：把选中的课表 PDF 解析出来塞进模型。
@@ -26,7 +27,7 @@ class CourseImporter : public QObject
     Q_PROPERTY(bool lastUsedAi READ lastUsedAi NOTIFY finished)
 
 public:
-    explicit CourseImporter(CourseModel *model, AiImporter *ai,
+    explicit CourseImporter(CourseModel *model, AiImporter *ai, CalendarData *calendar,
                             QObject *parent = nullptr);
 
     Q_INVOKABLE bool importFile(const QUrl &fileUrl);
@@ -44,6 +45,7 @@ private:
 
     CourseModel *m_model = nullptr;
     AiImporter *m_ai = nullptr;
+    CalendarData *m_calendar = nullptr;
     QString m_lastError;
     QString m_localError; // 只让本地解析器报的错，配上 AI 的失败原因一起说
     int m_lastCount = 0;

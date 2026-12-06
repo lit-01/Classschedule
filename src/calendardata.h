@@ -16,6 +16,10 @@ class CalendarData : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QDate firstMonday READ firstMonday WRITE setFirstMonday NOTIFY firstMondayChanged)
+    Q_PROPERTY(QString firstMondayText READ firstMondayText NOTIFY firstMondayChanged)
+    Q_PROPERTY(QString semesterLabel READ semesterLabel NOTIFY semesterChanged)
+    // true = 用户自己定过（或 AI 按用户说的存过），自动推算就别再覆盖了
+    Q_PROPERTY(bool firstMondayManual READ firstMondayManual NOTIFY firstMondayChanged)
     Q_PROPERTY(QString deviceCalendarNote READ deviceCalendarNote NOTIFY holidaysChanged)
 
 public:
@@ -23,6 +27,22 @@ public:
 
     QDate firstMonday() const { return m_firstMonday; }
     void setFirstMonday(const QDate &date);
+    QString firstMondayText() const;
+
+    QString semesterLabel() const { return m_semesterLabel; }
+    bool firstMondayManual() const { return m_firstMondayManual; }
+
+    // 学期串（"2026-2027学年第1学期"）进来，没被手定过就按它把第一周周一推出来。
+    // 导课解析完调一次；推不出来就什么都不动。
+    Q_INVOKABLE void applySemester(const QString &label);
+
+    // 界面上的微调：整周挪（开学日期差一周是常事，各校不一样）
+    Q_INVOKABLE void shiftFirstMonday(int weeks);
+    // 丢掉手定值，回到按学期自动推
+    Q_INVOKABLE void resetFirstMondayAuto();
+
+    // 只要学年和学期，不看具体哪天 —— 规则见 .cpp
+    static QDate autoFirstMondayFor(const QString &label);
 
     // 给人看的一句话：这次节假日是从哪来的、捞到几条
     QString deviceCalendarNote() const { return m_deviceCalendarNote; }
@@ -50,6 +70,7 @@ public:
 
 signals:
     void firstMondayChanged();
+    void semesterChanged();
     void holidaysChanged();
 
 private:
@@ -60,6 +81,8 @@ private:
     void loadBuiltinFallback();
 
     QDate m_firstMonday;
+    QString m_semesterLabel;   // "2026-2027学年第1学期"
+    bool m_firstMondayManual = false;
     QSet<QDate> m_holidays; // 放假日（不上课）
     QSet<QDate> m_workdays; // 调休补班日
     QString m_deviceCalendarNote;

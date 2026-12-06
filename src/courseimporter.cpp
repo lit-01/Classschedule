@@ -1,6 +1,7 @@
 #include "courseimporter.h"
 
 #include "aiimporter.h"
+#include "calendardata.h"
 #include "coursemodel.h"
 #include "timetableimport.h"
 
@@ -44,10 +45,12 @@ QVariantList toVariantList(const QList<ImportedCourse> &courses)
 
 } // namespace
 
-CourseImporter::CourseImporter(CourseModel *model, AiImporter *ai, QObject *parent)
+CourseImporter::CourseImporter(CourseModel *model, AiImporter *ai, CalendarData *calendar,
+                               QObject *parent)
     : QObject(parent)
     , m_model(model)
     , m_ai(ai)
+    , m_calendar(calendar)
 {
     if (!m_ai)
         return;
@@ -120,6 +123,10 @@ bool CourseImporter::importFile(const QUrl &fileUrl)
         const ImportResult parsed = TimetableImporter::importPdf(bytes);
         if (parsed.ok()) {
             applyCourses(toVariantList(parsed.courses), parsed.maxWeek, false);
+            // 顺手把表头那句「2026-2027学年第1学期」交给日历，
+            // 学期起始日能自动推出来就不用「今天所在的周」凑合了
+            if (m_calendar)
+                m_calendar->applySemester(parsed.semesterLabel);
             emit finished(true);
             return true;
         }

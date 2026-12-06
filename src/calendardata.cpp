@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QTimeZone>
@@ -71,13 +72,134 @@ CalendarData::CalendarData(QObject *parent)
 
 void CalendarData::setFirstMonday(const QDate &date)
 {
-    if (!date.isValid() || date == m_firstMonday)
+    if (!date.isValid())
         return;
 
     // 不管传进来的是周几，都归到那一周的周一
-    m_firstMonday = date.addDays(1 - date.dayOfWeek());
+    const QDate monday = date.addDays(1 - date.dayOfWeek());
+
+    // 人（或 AI 按人说的）手定过就不再让自动推算覆盖
+    m_firstMondayManual = true;
+
+    const bool changed = (monday != m_firstMonday);
+    m_firstMonday = monday;
+    save();
+    if (changed)
+        emit firstMondayChanged();
+}
+
+QString CalendarData::firstMondayText() const
+{
+    return m_firstMonday.toString(QStringLiteral("yyyy-MM-dd"));
+}
+
+// 学期起始日的推算规则。
+//
+// 课表 PDF 里只有「2026-2027学年第1学期」，没有哪天开学 —— 教务处不给，
+// 只能按国内高校的惯例推一个：
+//   · 第 1 学期：起始年 9 月 1 日**所在那一周的周一**
+//   · 第 2 学期：结束年 3 月 1 日所在那一周的周一
+// 9 月 1 日落在周中时取本周周一，学校 8 月底开学也刚好含在第 1 周里；
+// 差一周的情况界面上能整周挪（shiftFirstMonday），所以这里不用猜得太神。
+// 第 3 学期（小学期）各校差太远，不猜。
+QDate CalendarData::autoFirstMondayFor(const QString &label)
+{
+    static const QRegularExpression re(
+        QStringLiteral("(\\d{4})-(\\d{4})\\s*学年\\s*第\\s*([一二三123])\\s*学期"));
+
+    const auto m = re.match(label);
+    if (!m.hasMatch())
+        return {};
+
+    const int startYear = m.captured(1).toInt();
+    const int endYear = m.captured(2).toInt();
+
+    QString term = m.captured(3);
+    if (term == QStringLiteral("一"))
+        term = QStringLiteral("1");
+    else if (term == QStringLiteral("二"))
+        term = QStringLiteral("2");
+    else if (term == QStringLiteral("三"))
+        term = QStringLiteral("3");
+
+    QDate anchor;
+    switch (term.toInt()) {
+    case 1:
+        anchor = QDate(startYear, 9, 1);
+        break;
+    case 2:
+        anchor = QDate(endYear, 3, 1);
+        break;
+    default:
+        return {};
+    }
+
+    if (!anchor.isValid())
+        return {};
+    return anchor.addDays(1 - anchor.dayOfWeek());
+}
+
+void CalendarData::applySemester(const QString &label)
+{
+    const QString clean = label.trimmed();
+    if (clean.isEmpty())
+        return;
+
+    const bool labelChanged = (clean != m_semesterLabel);
+    if (labelChanged) {
+        m_semesterLabel = clean;
+        emit semesterChanged();
+    }
+
+    // 手定过的就别动，人家的开学日期比推算准
+    if (m_firstMondayManual)
+        return;
+
+    const QDate autoDate = autoFirstMondayFor(clean);
+    if (!autoDate.isValid())
+        return;
+
+    if (autoDate != m_firstMonday) {
+        m_firstMonday = autoDate;
+        save();
+        emit firstMondayChanged();
+    } else if (labelChanged) {
+        save();
+    }
+}
+
+void CalendarData::shiftFirstMonday(int weeks)
+{
+    if (weeks == 0)
+        return;
+
+    if (!m_firstMonday.isValid()) {
+        const QDate today = QDate::currentDate();
+        m_firstMonday = today.addDays(1 - today.dayOfWeek());
+    }
+
+    m_firstMonday = m_firstMonday.addDays(weeks * 7);
+    m_firstMondayManual = true;
     save();
     emit firstMondayChanged();
+}
+
+void CalendarData::resetFirstMondayAuto()
+{
+    m_firstMondayManual = false;
+
+    const QDate autoDate = autoFirstMondayFor(m_semesterLabel);
+    QDate target = autoDate;
+    if (!target.isValid()) {
+        const QDate today = QDate::currentDate();
+        target = today.addDays(1 - today.dayOfWeek());
+    }
+
+    const bool changed = (target != m_firstMonday);
+    m_firstMonday = target;
+    save();
+    if (changed)
+        emit firstMondayChanged();
 }
 
 int CalendarData::currentWeek() const
@@ -288,7 +410,18 @@ void CalendarData::load()
 
     const QDate saved = QDate::fromString(root.value(QStringLiteral("firstMonday")).toString(),
                                           Qt::ISODate);
-    if (saved.isValid())
+
+    m_semesterLabel = root.value(QStringLiteral("semester")).toString();
+    m_firstMondayManual = root.value(QStringLiteral("firstMondayManual")).toBool();
+
+    // 手定过的信存档；没手定过就按学期推。
+    // 老存档里没 semester 字段，这时候还是沿用存的值。
+    const QDate autoDate = autoFirstMondayFor(m_semesterLabel);
+    if (m_firstMondayManual && saved.isValid())
+        m_firstMonday = saved;
+    else if (autoDate.isValid())
+        m_firstMonday = autoDate;
+    else if (saved.isValid())
         m_firstMonday = saved;
 
     m_holidays = fromJsonArray(root.value(QStringLiteral("holidays")).toArray());
@@ -301,6 +434,8 @@ void CalendarData::save()
 {
     QJsonObject root;
     root.insert(QStringLiteral("firstMonday"), m_firstMonday.toString(Qt::ISODate));
+    root.insert(QStringLiteral("firstMondayManual"), m_firstMondayManual);
+    root.insert(QStringLiteral("semester"), m_semesterLabel);
     root.insert(QStringLiteral("holidays"), toStringArray(m_holidays));
     root.insert(QStringLiteral("workdays"), toStringArray(m_workdays));
 

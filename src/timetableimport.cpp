@@ -244,6 +244,36 @@ bool buildColumns(const QVector<PdfPageText> &pages, QList<QString> *bucket,
     return true;
 }
 
+// 从表头里把「2026-2027学年第1学期」抠出来。
+// 课表里没有开学日期，能拿到的学期线索就这一句，学期起始日靠它推。
+QString findSemesterLabel(const QVector<PdfPageText> &pages)
+{
+    static const QRegularExpression re(
+        QStringLiteral("(\\d{4})-(\\d{4})\\s*学年\\s*第\\s*([一二三1-3])\\s*学期"));
+
+    // 标题在第一页顶上，但文本块可能被切成几段（「2026-2027学年」+「第1学期」），
+    // 所以整页文字拼起来再扫，不按块匹配。
+    for (const PdfPageText &page : pages) {
+        QString joined;
+        for (const PdfTextItem &item : page.items)
+            joined += item.text;
+
+        const auto m = re.match(joined);
+        if (m.hasMatch()) {
+            QString no = m.captured(3);
+            if (no == QStringLiteral("一"))
+                no = QStringLiteral("1");
+            else if (no == QStringLiteral("二"))
+                no = QStringLiteral("2");
+            else if (no == QStringLiteral("三"))
+                no = QStringLiteral("3");
+            return QStringLiteral("%1-%2学年第%3学期")
+                .arg(m.captured(1), m.captured(2), no);
+        }
+    }
+    return {};
+}
+
 } // namespace
 
 ImportResult TimetableImporter::importPdf(const QByteArray &pdfBytes)
@@ -266,6 +296,8 @@ ImportResult TimetableImporter::importPdf(const QByteArray &pdfBytes)
         result.error = err;
         return result;
     }
+
+    result.semesterLabel = findSemesterLabel(pages);
 
     for (int i = 0; i < kDayCount; ++i) {
         const QList<ImportedCourse> found = parseColumn(bucket.at(i), i + 1);

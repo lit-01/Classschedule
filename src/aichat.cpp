@@ -229,6 +229,9 @@ QString AiChat::dateContext() const
         s += QStringLiteral("第 1 周的周一是 %1，所以今天是第 %2 周。")
                  .arg(first.toString(QStringLiteral("yyyy-MM-dd")))
                  .arg(week);
+        // 自动推出来的起始日只是「按惯例」算的，用户说开学日子不一样就以他说的为准
+        if (!m_calendar->firstMondayManual())
+            s += QStringLiteral("（起始日是按学年推的，用户说不对就用 set_first_monday 改）");
         if (week < 1)
             s += QStringLiteral("（今天还在开学前）");
         if (m_calendar->isHoliday(today.toString(QStringLiteral("yyyy-MM-dd"))))

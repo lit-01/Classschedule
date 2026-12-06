@@ -200,7 +200,7 @@ ApplicationWindow {
             }
 
             // 年月压在周次头上：年一行、月一行
-            // （学期起始日是从导入的 PDF 里读的，这里只显示）
+            // （学期起始日是按课表里的学年推的，点一下能微调）
             Column {
                 id: monthBlock
 
@@ -209,6 +209,11 @@ ApplicationWindow {
                 anchors.bottom: weekRow.top
                 anchors.bottomMargin: 4
                 spacing: 0
+
+                // 整块可点：进「学期起始」把开学日期挪一周
+                TapHandler {
+                    onTapped: semesterDialog.open()
+                }
 
                 Text {
                     text: {
@@ -637,6 +642,109 @@ ApplicationWindow {
             // 导成了不打扰 —— 课表变了本身就是反馈。只有没导成才需要说一句。
             if (!ok)
                 importNote.open()
+        }
+    }
+
+    // 学期起始日：点顶栏那个年月进来。
+    // 课表 PDF 里只有「2026-2027学年第1学期」，没有哪天开学，只能按惯例推一个；
+    // 各校开学差一周是常态，所以给的是「整周挪」而不是让人手填日期。
+    Dialog {
+        id: semesterDialog
+        objectName: "semesterDialog"
+
+        title: qsTr("学期起始")
+        modal: true
+        anchors.centerIn: parent
+        width: 280
+
+        header: Label {
+            text: qsTr("学期起始")
+            font.pixelSize: 16
+            padding: 12
+        }
+
+        background: Rectangle {
+            color: "#C0FFFFFF"
+            radius: 8
+            border.width: 1
+            border.color: "#4DFFFFFF"
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 8
+
+            Label {
+                Layout.fillWidth: true
+                text: calendarData.semesterLabel.length > 0
+                      ? calendarData.semesterLabel
+                      : qsTr("课表里没读到学期")
+                font.pixelSize: 12
+                color: "#546E7A"
+                wrapMode: Text.WordWrap
+            }
+
+            Label {
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                text: qsTr("开学第一周的周一")
+                font.pixelSize: 12
+                color: "#546E7A"
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: calendarData.firstMondayText
+                font.pixelSize: 22
+                font.bold: true
+                horizontalAlignment: Text.AlignHCenter
+                color: "#3F51B5"
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: calendarData.firstMondayManual ? qsTr("手动定的")
+                                                    : qsTr("按学期自动推算")
+                font.pixelSize: 11
+                color: "#90A4AE"
+                horizontalAlignment: Text.AlignHCenter
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                spacing: 8
+
+                Button {
+                    text: qsTr("前一周")
+                    Layout.preferredWidth: 66
+                    // Material 按钮左右内边距有二十来像素，不给它留出空间
+                    // 的话三个字的文案会被压成「…」
+                    leftPadding: 0
+                    rightPadding: 0
+                    onClicked: calendarData.shiftFirstMonday(-1)
+                }
+
+                Button {
+                    Layout.fillWidth: true
+                    text: qsTr("自动")
+                    onClicked: calendarData.resetFirstMondayAuto()
+                }
+
+                Button {
+                    text: qsTr("后一周")
+                    Layout.preferredWidth: 66
+                    leftPadding: 0
+                    rightPadding: 0
+                    onClicked: calendarData.shiftFirstMonday(1)
+                }
+            }
+
+            Button {
+                Layout.fillWidth: true
+                text: qsTr("关闭")
+                onClicked: semesterDialog.close()
+            }
         }
     }
 

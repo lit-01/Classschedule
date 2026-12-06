@@ -54,6 +54,9 @@ int main(int argc, char *argv[])
             } else {
                 static const char *const kDayNames[] = {
                     "", "周一", "周二", "周三", "周四", "周五", "周六", "周日"};
+                report += QStringLiteral("学期：%1\n")
+                              .arg(r.semesterLabel.isEmpty() ? QStringLiteral("（没读到）")
+                                                             : r.semesterLabel);
                 report += QStringLiteral("共 %1 门/次，最大周次 %2\n\n")
                               .arg(r.courses.size())
                               .arg(r.maxWeek);
@@ -86,7 +89,7 @@ int main(int argc, char *argv[])
     AiImporter aiImporter;
     Soul soul;
     AiChat aiChat(&aiImporter, &courseModel, &soul, &calendarData);
-    CourseImporter courseImporter(&courseModel, &aiImporter);
+    CourseImporter courseImporter(&courseModel, &aiImporter, &calendarData);
 
     // 调试用：设了 COURSETABLE_AUTOIMPORT 就直接把这份 PDF 导进来，省得每次
     // 点界面选文件。配合 COURSETABLE_SHOT 就能直接截到「导入后」的课表。

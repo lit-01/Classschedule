@@ -29,6 +29,9 @@ struct ImportResult
     QList<ImportedCourse> courses;
     int maxWeek = 0;
     QString error;
+    // 表头那句「2026-2027学年第1学期」。课表里没有开学日期，只有这个，
+    // 学期起始日就是拿它推的（见 CalendarData::autoFirstMondayFor）
+    QString semesterLabel;
 
     bool ok() const { return error.isEmpty(); }
 };
