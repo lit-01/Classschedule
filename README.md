@@ -2,6 +2,9 @@
 
 一个 Qt 6 / QML 写的大学课程表 app。
 
+**安卓安装包**：[最新版 APK](https://github.com/lit-01/Classschedule/releases/latest)
+（arm64，Android 8 以上；debug 签名，装的时候会提示「未知来源」）
+
 ![主界面](shots/a-normal.png)
 
 ## 功能
