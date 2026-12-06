@@ -33,8 +33,8 @@ qt_add_executable(CourseTable
     src/aichat.cpp
     src/backgrounds.h
     src/backgrounds.cpp
-    src/soul.h
-    src/soul.cpp
+    src/sectiontimes.h
+    src/sectiontimes.cpp
 )
 
 set(qml_sources

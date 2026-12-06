@@ -18,7 +18,7 @@
 #include "src/courseimporter.h"
 #include "src/coursemodel.h"
 #include "src/filebridge.h"
-#include "src/soul.h"
+#include "src/sectiontimes.h"
 #include "src/timetableimport.h"
 
 int main(int argc, char *argv[])
@@ -85,10 +85,10 @@ int main(int argc, char *argv[])
     CourseModel courseModel;
     CalendarData calendarData;
     Backgrounds backgrounds;
+    SectionTimes sectionTimes;
     FileBridge fileBridge;
     AiImporter aiImporter;
-    Soul soul;
-    AiChat aiChat(&aiImporter, &courseModel, &soul, &calendarData);
+    AiChat aiChat(&aiImporter, &courseModel, &calendarData);
     CourseImporter courseImporter(&courseModel, &aiImporter, &calendarData);
 
     // 调试用：设了 COURSETABLE_AUTOIMPORT 就直接把这份 PDF 导进来，省得每次
@@ -107,7 +107,8 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("aiImporter"), &aiImporter);
     engine.rootContext()->setContextProperty(QStringLiteral("aiChat"), &aiChat);
     engine.rootContext()->setContextProperty(QStringLiteral("backgrounds"), &backgrounds);
-    engine.rootContext()->setContextProperty(QStringLiteral("soul"), &soul);
+    // 每大节的起止时间（PDF 里没有钟点，只能单独存一份）
+    engine.rootContext()->setContextProperty(QStringLiteral("sectionTimes"), &sectionTimes);
     // 安卓的系统文件管理器给的是 content://，QML 的 Image 也读不了，
     // 所以 QML 那边拿到文件先过它一下变成真本地路径
     engine.rootContext()->setContextProperty(QStringLiteral("fileBridge"), &fileBridge);

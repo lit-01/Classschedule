@@ -4,7 +4,6 @@
 #include "calendardata.h"
 #include "coursemodel.h"
 #include "filebridge.h"
-#include "soul.h"
 #include "pdftext.h"
 #include "timetableimport.h"
 
@@ -135,12 +134,11 @@ OpsBlock findOps(const QString &reply)
 
 } // namespace
 
-AiChat::AiChat(AiImporter *config, CourseModel *courses, Soul *soul,
+AiChat::AiChat(AiImporter *config, CourseModel *courses,
                CalendarData *calendar, QObject *parent)
     : QObject(parent)
     , m_config(config)
     , m_courses(courses)
-    , m_soul(soul)
     , m_calendar(calendar)
     , m_net(new QNetworkAccessManager(this))
 {
@@ -169,18 +167,6 @@ void AiChat::clear()
         return;
     m_messages.clear();
     emit messagesChanged();
-}
-
-void AiChat::acceptRoleChange()
-{
-    if (m_soul && !m_pendingRole.isEmpty())
-        m_soul->setText(m_pendingRole);
-    m_pendingRole.clear();
-}
-
-void AiChat::rejectRoleChange()
-{
-    m_pendingRole.clear();
 }
 
 // 课表摘要。模型得先看见现在有什么课，改的时候才知道动哪一门。
@@ -259,8 +245,9 @@ QString AiChat::dateContext() const
 
 QString AiChat::systemPrompt() const
 {
-    // 人格那部分来自 Soul —— 一份用户可以自己改的文件，跟用哪家模型无关
-    QString prompt = m_soul ? m_soul->text() : QString();
+    QString prompt = QStringLiteral(
+        "你是「课程表」这个 App 里的助手，帮用户管他们的大学课表。"
+        "说话直接、简短一点，别写小标题和分点列表，像朋友那样聊。");
 
     prompt += QStringLiteral(
         "\n\n你可以直接改用户的课表。用户让你加课 / 删课 / 改课时，"
@@ -271,9 +258,6 @@ QString AiChat::systemPrompt() const
         "\"startSection\":1,\"endSection\":1,\"weeks\":[1,2,3]}}]}\n"
         "```\n"
         "op 可以是 add / update / remove；update 和 remove 要带上 id。\n"
-        "另外你**没有权限直接改「角色设定」**（决定你说话调调的那段文字）。"
-        "想改就提一个 {\"op\":\"set_role\",\"text\":\"完整的角色设定\"} —— "
-        "这只是提议，界面会弹框让用户点头；正文里也要说清楚你想改成什么、为什么。\n"
         "day 是 1-7（周一到周日）；startSection / endSection 是**大节号**，"
         "取 1-5（一天 5 个大节，一个大节 = 两小节）；weeks 是具体第几周的数组。\n"
         "不需要改课的时候就别输出这段 JSON。\n\n");
@@ -307,17 +291,6 @@ QString AiChat::applyOps(const QString &reply)
     for (const QJsonValue &value : ops) {
         const QJsonObject item = value.toObject();
         const QString kind = item.value(QStringLiteral("op")).toString();
-
-        if (kind == QLatin1String("set_role")) {
-            // 只是提议，不落地 —— 等用户在界面上点同意
-            const QString text =
-                item.value(QStringLiteral("text")).toString().trimmed();
-            if (!text.isEmpty()) {
-                m_pendingRole = text;
-                emit roleChangeRequested();
-            }
-            continue;
-        }
 
         if (kind == QLatin1String("set_first_monday")) {
             // 用户说了开学第一周的周一，存下来，日期显示就对了
@@ -571,7 +544,7 @@ void AiChat::handleReply(QNetworkReply *reply)
     if (content.isEmpty() && reasoning.isEmpty())
         content = tr("（这次没返回文字）");
 
-    // 模型要是答应了改课 / 改角色，顺手处理掉，气泡里只留正文
+    // 模型要是答应了改课，顺手处理掉，气泡里只留正文
     content = applyOps(content);
     if (content.isEmpty())
         content = tr("（处理好了）");

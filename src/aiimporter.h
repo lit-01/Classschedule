@@ -9,9 +9,8 @@ class QNetworkReply;
 
 // 「AI 解析」这条备用通道：把从 PDF 里抠出来的文字丢给大模型，让它吐 JSON。
 //
-// 走的是 OpenAI 那套 /chat/completions 格式 —— DeepSeek、通义千问、智谱、
-// Moonshot、本地 Ollama 都兼容。所以地址 / Key / 模型名全让用户自己填，
-// 不绑死任何一家。
+// 走的是 OpenAI 那套 /chat/completions 格式，现在只用 DeepSeek 一家：
+// 接口地址和模型名写死在下面，用户只需要填自己的 API Key。
 //
 // 配置走 QSettings（注册表 HKCU\Software\pony\CourseTable），**不写进项目目录**，
 // 所以不会跟着代码一起推上 GitHub。
@@ -22,20 +21,8 @@ class AiImporter : public QObject
     Q_PROPERTY(QString apiKey READ apiKey WRITE setApiKey NOTIFY configChanged)
     Q_PROPERTY(QString model READ model WRITE setModel NOTIFY configChanged)
     Q_PROPERTY(bool configured READ configured NOTIFY configChanged)
-    Q_PROPERTY(int preset READ preset NOTIFY configChanged)
 
 public:
-    // 预设的服务商。
-    //
-    // 第一项是混元而不是 WorkBuddy —— WorkBuddy 自己不对外提供 API
-    // （本机那几个 127.0.0.1 端口只是它自己的内部通信），它背后用的就是
-    // 腾讯混元，Hy4 也是先在 WorkBuddy 上线的，所以直接接混元的接入点。
-    enum Preset {
-        PresetHunyuan = 0,  // 腾讯混元 Hy4
-        PresetDeepSeek = 1, // DeepSeek Flash
-    };
-    Q_ENUM(Preset)
-
     explicit AiImporter(QObject *parent = nullptr);
 
     QString apiBase() const { return m_apiBase; }
@@ -49,12 +36,6 @@ public:
 
     // 填了 Key 就算配好了
     bool configured() const { return !m_apiKey.trimmed().isEmpty(); }
-
-    // 当前选中哪个预设。存下来的，不靠接口地址反推。
-    int preset() const { return m_preset; }
-
-    // 套用预设：填好接口地址和模型。Key 不动 —— 那个只能用户自己填。
-    Q_INVOKABLE void applyPreset(int index);
 
     // 把整理好的课表文字交给模型。结果异步走 succeeded / failed。
     void parse(const QString &timetableText);
@@ -80,13 +61,11 @@ private:
     void handleReply(QNetworkReply *reply);
     // parse / parseImage 共用的发请求逻辑：userParts 是「一条多模态用户消息」的内容
     void postParse(const QJsonArray &userParts);
-    // 当前服务商的配置键前缀：ai/p0/（混元）、ai/p1/（DeepSeek）。
-    // 每家的 apiBase / apiKey / model 各自独立存，切服务商不串。
+    // 配置键前缀。固定一家，前缀留着只是为了让老存档里的 ai/p1/* 还能读到。
     QString keyPrefix() const;
 
     QNetworkAccessManager *m_net = nullptr;
     QString m_apiBase;
     QString m_apiKey;
     QString m_model;
-    int m_preset = 1; // PresetDeepSeek
 };

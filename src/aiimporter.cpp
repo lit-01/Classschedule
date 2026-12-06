@@ -16,25 +16,16 @@
 
 namespace {
 
-// key 从 ai/preset 换成 ai/provider：预设列表改过几回，索引容易错位，
-// 换个 key 让老存档自然失效，省得写迁移
-const char *const kPresetKey = "ai/provider";
+// 只接 DeepSeek 一家，接口地址和模型写死。
+// deepseek-chat / deepseek-reasoner 这两个旧名字已经在 2026-07 退役了，
+// 现在只有 flash 和 pro。
+//
+// 配置键前缀固定成 ai/p1/ —— 老版本按「服务商」分库存，DeepSeek 恰好就是 p1，
+// 沿用它的前缀，升级用户的 Key 不会丢。
+const QString kKeyPrefix = QStringLiteral("ai/p1/");
 
-// 每个服务商各自的默认接口地址 / 模型。deepseek-chat / deepseek-reasoner 这两个
-// 旧名字已经在 2026-07 退役了，现在只有 flash 和 pro 两个。
-QString defaultApiBase(int preset)
-{
-    return preset == AiImporter::PresetHunyuan
-        ? QStringLiteral("https://tokenhub.tencentmaas.com/v1")
-        : QStringLiteral("https://api.deepseek.com");
-}
-
-QString defaultModel(int preset)
-{
-    return preset == AiImporter::PresetHunyuan
-        ? QStringLiteral("hy4-preview")
-        : QStringLiteral("deepseek-flash");
-}
+const QString kApiBase = QStringLiteral("https://api.deepseek.com");
+const QString kModel = QStringLiteral("deepseek-flash");
 
 // 多模态消息里的一个「文本块」
 QVariantMap textPart(const QString &text)
@@ -119,23 +110,20 @@ AiImporter::AiImporter(QObject *parent)
     , m_net(new QNetworkAccessManager(this))
 {
     QSettings settings;
-    m_preset = settings.value(QLatin1String(kPresetKey), int(PresetDeepSeek)).toInt();
 
-    // 老版本把 Key 存在共用的 ai/apiKey，现在按服务商分开存。
-    // 默认服务商就是 DeepSeek，把老值搬到 ai/p1/apiKey，升级后不丢。
+    // 老版本把 Key 存在共用的 ai/apiKey，后来按服务商分开存。
+    // 前缀沿用 ai/p1/，把更老的那份搬过来，升级后不丢。
     const QString legacy = settings.value(QStringLiteral("ai/apiKey")).toString();
     if (!legacy.isEmpty()) {
-        if (settings.value(QStringLiteral("ai/p1/apiKey")).toString().isEmpty())
-            settings.setValue(QStringLiteral("ai/p1/apiKey"), legacy);
+        if (settings.value(kKeyPrefix + QStringLiteral("apiKey")).toString().isEmpty())
+            settings.setValue(kKeyPrefix + QStringLiteral("apiKey"), legacy);
         settings.remove(QStringLiteral("ai/apiKey"));
     }
 
     const QString p = keyPrefix();
-    m_apiBase = settings.value(p + QStringLiteral("apiBase"),
-                                defaultApiBase(m_preset)).toString();
+    m_apiBase = settings.value(p + QStringLiteral("apiBase"), kApiBase).toString();
     m_apiKey = settings.value(p + QStringLiteral("apiKey")).toString();
-    m_model = settings.value(p + QStringLiteral("model"),
-                              defaultModel(m_preset)).toString();
+    m_model = settings.value(p + QStringLiteral("model"), kModel).toString();
 }
 
 void AiImporter::store()
@@ -145,28 +133,11 @@ void AiImporter::store()
     settings.setValue(p + QStringLiteral("apiBase"), m_apiBase);
     settings.setValue(p + QStringLiteral("apiKey"), m_apiKey);
     settings.setValue(p + QStringLiteral("model"), m_model);
-    settings.setValue(QLatin1String(kPresetKey), m_preset);
-}
-
-void AiImporter::applyPreset(int index)
-{
-    if (index < PresetHunyuan || index > PresetDeepSeek)
-        return;
-
-    m_preset = index;
-    // 接口地址 / 模型是这家固定的默认值（界面不让人改），直接填
-    m_apiBase = defaultApiBase(index);
-    m_model = defaultModel(index);
-    // 切到这家时，把这家自己存过的 Key 读出来，别跟另一家串
-    QSettings settings;
-    m_apiKey = settings.value(keyPrefix() + QStringLiteral("apiKey")).toString();
-    store();
-    emit configChanged();
 }
 
 QString AiImporter::keyPrefix() const
 {
-    return QStringLiteral("ai/p%1/").arg(m_preset);
+    return kKeyPrefix;
 }
 
 void AiImporter::setApiBase(const QString &value)

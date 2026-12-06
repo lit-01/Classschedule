@@ -210,9 +210,9 @@ ApplicationWindow {
                 anchors.bottomMargin: 4
                 spacing: 0
 
-                // 整块可点：进「学期起始」把开学日期挪一周
+                // 整块可点：进「课表设置」改学期起始 / 每大节的上课时间
                 TapHandler {
-                    onTapped: semesterDialog.open()
+                    onTapped: tableSettings.open()
                 }
 
                 Text {
@@ -645,20 +645,25 @@ ApplicationWindow {
         }
     }
 
-    // 学期起始日：点顶栏那个年月进来。
-    // 课表 PDF 里只有「2026-2027学年第1学期」，没有哪天开学，只能按惯例推一个；
-    // 各校开学差一周是常态，所以给的是「整周挪」而不是让人手填日期。
+    // 课表设置：点顶栏那个年月进来。
+    //
+    // 两块东西装一起，因为都是「课表对不对」的开关：
+    //   1. 学期起始日 —— 课表 PDF 里只有「2026-2027学年第1学期」，没有哪天开学，
+    //      按惯例推一个，各校差一周是常态，所以给的是「整周挪」而不是让人填日期。
+    //   2. 每大节的上课时间 —— PDF 里连钟点都没有（只有上午 / 下午 + 节次号），
+    //      只能按学校作息自己填，填完存 QSettings，左侧节次栏立刻跟着变。
     Dialog {
-        id: semesterDialog
-        objectName: "semesterDialog"
+        id: tableSettings
+        objectName: "tableSettings"
 
-        title: qsTr("学期起始")
+        title: qsTr("课表设置")
         modal: true
         anchors.centerIn: parent
-        width: 280
+        width: 300
+        height: 620
 
         header: Label {
-            text: qsTr("学期起始")
+            text: qsTr("课表设置")
             font.pixelSize: 16
             padding: 12
         }
@@ -670,80 +675,176 @@ ApplicationWindow {
             border.color: "#4DFFFFFF"
         }
 
+        // 内容比一屏高，上面滚、下面按钮钉住
         ColumnLayout {
             anchors.fill: parent
-            spacing: 8
+            spacing: 4
 
-            Label {
+            ScrollView {
+                id: settingsScroll
+
                 Layout.fillWidth: true
-                text: calendarData.semesterLabel.length > 0
-                      ? calendarData.semesterLabel
-                      : qsTr("课表里没读到学期")
-                font.pixelSize: 12
-                color: "#546E7A"
-                wrapMode: Text.WordWrap
+                Layout.fillHeight: true
+                clip: true
+
+                ColumnLayout {
+                    width: settingsScroll.availableWidth
+                    spacing: 6
+
+                    // ---------- 学期起始 ----------
+                    Label {
+                        Layout.fillWidth: true
+                        text: calendarData.semesterLabel.length > 0
+                              ? calendarData.semesterLabel
+                              : qsTr("课表里没读到学期")
+                        font.pixelSize: 12
+                        color: "#546E7A"
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("开学第一周的周一")
+                        font.pixelSize: 12
+                        color: "#546E7A"
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: calendarData.firstMondayText
+                        font.pixelSize: 22
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                        color: "#3F51B5"
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: calendarData.firstMondayManual ? qsTr("手动定的")
+                                                            : qsTr("按学期自动推算")
+                        font.pixelSize: 11
+                        color: "#90A4AE"
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 4
+                        spacing: 8
+
+                        Button {
+                            text: qsTr("前一周")
+                            Layout.preferredWidth: 66
+                            // Material 按钮左右内边距有二十来像素，不给它留出空间
+                            // 的话三个字的文案会被压成「…」
+                            leftPadding: 0
+                            rightPadding: 0
+                            onClicked: calendarData.shiftFirstMonday(-1)
+                        }
+
+                        Button {
+                            Layout.fillWidth: true
+                            text: qsTr("自动")
+                            onClicked: calendarData.resetFirstMondayAuto()
+                        }
+
+                        Button {
+                            text: qsTr("后一周")
+                            Layout.preferredWidth: 66
+                            leftPadding: 0
+                            rightPadding: 0
+                            onClicked: calendarData.shiftFirstMonday(1)
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 8
+                        Layout.preferredHeight: 1
+                        color: "#26000000"
+                    }
+
+                    // ---------- 上课时间 ----------
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 6
+                        text: qsTr("上课时间")
+                        font.pixelSize: 13
+                        font.bold: true
+                        color: "#37474F"
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("课表里只有节次、没有钟点，按你们学校的作息填。改完点别处就存下了。")
+                        font.pixelSize: 11
+                        color: "#90A4AE"
+                        wrapMode: Text.WordWrap
+                    }
+
+                    // 这里不用 RowLayout：Repeater 的 delegate 塞进 ColumnLayout
+                    // 会拿不到宽度约束，框和标签会错位。用固定高度的 Row 自己算。
+                    Column {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 2
+                        spacing: 6
+
+                        Repeater {
+                            model: sectionTimes.times.length
+
+                            delegate: Item {
+                                width: parent.width
+                                height: 32
+
+                                Label {
+                                    width: 64
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("第 %1 大节").arg(index + 1)
+                                    font.pixelSize: 12
+                                    color: "#546E7A"
+                                }
+
+                                TextField {
+                                    x: 68
+                                    width: parent.width - 68
+                                    height: 32
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    font.pixelSize: 12
+                                    // Material 的 TextField 会把 placeholder 当成浮动
+                                    // 标签顶到框上方，这里已经有默认值了，干脆不给
+                                    text: sectionTimes.timeAt(index)
+                                    onEditingFinished: sectionTimes.setTime(index, text)
+                                }
+                            }
+                        }
+                    }
+
+                    Item { Layout.preferredHeight: 6 }
+                }
             }
 
-            Label {
+            Rectangle {
                 Layout.fillWidth: true
-                Layout.topMargin: 4
-                text: qsTr("开学第一周的周一")
-                font.pixelSize: 12
-                color: "#546E7A"
-            }
-
-            Label {
-                Layout.fillWidth: true
-                text: calendarData.firstMondayText
-                font.pixelSize: 22
-                font.bold: true
-                horizontalAlignment: Text.AlignHCenter
-                color: "#3F51B5"
-            }
-
-            Label {
-                Layout.fillWidth: true
-                text: calendarData.firstMondayManual ? qsTr("手动定的")
-                                                    : qsTr("按学期自动推算")
-                font.pixelSize: 11
-                color: "#90A4AE"
-                horizontalAlignment: Text.AlignHCenter
+                Layout.preferredHeight: 1
+                color: "#26000000"
             }
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: 6
+                Layout.topMargin: 4
                 spacing: 8
 
                 Button {
-                    text: qsTr("前一周")
-                    Layout.preferredWidth: 66
-                    // Material 按钮左右内边距有二十来像素，不给它留出空间
-                    // 的话三个字的文案会被压成「…」
-                    leftPadding: 0
-                    rightPadding: 0
-                    onClicked: calendarData.shiftFirstMonday(-1)
+                    text: qsTr("恢复默认时间")
+                    onClicked: sectionTimes.reset()
                 }
+
+                Item { Layout.fillWidth: true }
 
                 Button {
-                    Layout.fillWidth: true
-                    text: qsTr("自动")
-                    onClicked: calendarData.resetFirstMondayAuto()
+                    text: qsTr("关闭")
+                    onClicked: tableSettings.close()
                 }
-
-                Button {
-                    text: qsTr("后一周")
-                    Layout.preferredWidth: 66
-                    leftPadding: 0
-                    rightPadding: 0
-                    onClicked: calendarData.shiftFirstMonday(1)
-                }
-            }
-
-            Button {
-                Layout.fillWidth: true
-                text: qsTr("关闭")
-                onClicked: semesterDialog.close()
             }
         }
     }
@@ -779,14 +880,12 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 8
 
-            ComboBox {
-                id: providerBox
-                objectName: "providerBox"
+            // 只有 DeepSeek 一家，没什么可选的，摆一行字说明就行
+            Label {
                 Layout.fillWidth: true
-                model: [qsTr("混元"), "DeepSeek"]
-
-                Component.onCompleted: currentIndex = aiImporter.preset
-                onActivated: aiImporter.applyPreset(currentIndex)
+                text: qsTr("DeepSeek（deepseek-flash）")
+                font.pixelSize: 12
+                color: "#37474F"
             }
 
             Label {
@@ -798,21 +897,10 @@ ApplicationWindow {
             TextField {
                 id: apiKeyField
                 Layout.fillWidth: true
-                placeholderText: "sk-..."
+                // 别给 placeholder：Material 会把它当浮动标签顶到框上方，
+                // 和上面那个「API Key」标签叠在一起
                 echoMode: TextInput.Password
                 text: aiImporter.apiKey
-            }
-
-            // 角色不是「用哪家」，是 AI 的性格设定，所以单独一个入口
-            Button {
-                Layout.fillWidth: true
-                Layout.topMargin: 6
-                text: qsTr("角色")
-                onClicked: {
-                    soulArea.text = soul.text
-                    aiSettings.close()
-                    soulDialog.open()
-                }
             }
 
             RowLayout {
@@ -824,7 +912,7 @@ ApplicationWindow {
                 Button {
                     text: qsTr("保存")
                     onClicked: {
-                        // 把当前服务商（混元 / DeepSeek）的 Key 显式存下来
+                        // Key 显式存下来
                         aiImporter.apiKey = apiKeyField.text
                     }
                 }
@@ -958,158 +1046,5 @@ ApplicationWindow {
         id: cropDialog
         width: root.width
         height: root.height
-    }
-
-    // 角色：AI 的性格设定，跟 WorkBuddy 那份 SOUL.md 一个意思
-    Dialog {
-        id: soulDialog
-        objectName: "soulDialog"
-
-        title: qsTr("角色")
-        modal: true
-        anchors.centerIn: parent
-        width: 340
-        height: 420
-
-        header: Label {
-            text: qsTr("角色")
-            font.pixelSize: 16
-            padding: 12
-        }
-
-        // 所有设置栏统一 75% 不透明，能透出后面的背景图
-        background: Rectangle {
-            color: "#C0FFFFFF"
-            radius: 8
-            border.width: 1
-            border.color: "#4DFFFFFF"
-        }
-
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 6
-
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                font.pixelSize: 11
-                color: "#546E7A"
-                text: qsTr("这段文字会作为系统提示词发给 AI，决定它说话什么调调 —— 跟用哪家模型没关系。")
-            }
-
-            ScrollView {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-
-                TextArea {
-                    id: soulArea
-                    wrapMode: TextArea.Wrap
-                    font.pixelSize: 12
-                    text: soul.text
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-
-                Button {
-                    text: qsTr("恢复默认")
-                    onClicked: {
-                        soul.reset()
-                        soulArea.text = soul.text
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
-
-                Button {
-                    text: qsTr("保存")
-                    onClicked: {
-                        soul.setText(soulArea.text)
-                        soulDialog.close()
-                    }
-                }
-            }
-        }
-    }
-
-    // AI 想改角色设定时弹这个 —— 它没权限自己改，必须用户点头
-    Dialog {
-        id: roleConfirm
-        objectName: "roleConfirm"
-
-        title: qsTr("角色")
-        modal: true
-        anchors.centerIn: parent
-        width: 340
-        height: 380
-
-        header: Label {
-            text: qsTr("角色")
-            font.pixelSize: 16
-            padding: 12
-        }
-
-        background: Rectangle {
-            color: "#C0FFFFFF"
-            radius: 8
-            border.width: 1
-            border.color: "#4DFFFFFF"
-        }
-
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 6
-
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                font.pixelSize: 11
-                color: "#546E7A"
-                text: qsTr("AI 想把「角色设定」整个换成下面这样。同意吗？（不同意就保持原样）")
-            }
-
-            ScrollView {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-
-                TextArea {
-                    text: aiChat.pendingRole
-                    readOnly: true
-                    wrapMode: TextArea.Wrap
-                    font.pixelSize: 12
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-
-                Button {
-                    text: qsTr("不同意")
-                    onClicked: {
-                        aiChat.rejectRoleChange()
-                        roleConfirm.close()
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
-
-                Button {
-                    text: qsTr("同意")
-                    onClicked: {
-                        aiChat.acceptRoleChange()
-                        roleConfirm.close()
-                    }
-                }
-            }
-        }
-    }
-
-    Connections {
-        target: aiChat
-
-        function onRoleChangeRequested() {
-            roleConfirm.open()
-        }
     }
 }

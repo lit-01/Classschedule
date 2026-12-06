@@ -14,15 +14,8 @@ Item {
     property int revision: 0
 
     // 一次课 = 两小节，所以一天只有 5 大节。
-    // 每行左边标上这堂课的起止时间。**跟你们学校不一样就改这里**。
-    readonly property var sectionTimes: [
-        "8:00-9:40",
-        "10:00-11:40",
-        "14:00-15:40",
-        "16:00-17:40",
-        "19:00-20:40"
-    ]
-
+    // 每行左边标上这堂课的起止时间 —— 这份时间存在 sectionTimes 里（QSettings），
+    // 点顶栏年月进的「课表设置」能改，改完全表立刻跟着变。
     readonly property int sectionColWidth: 52
     readonly property int headerHeight: 46
 
@@ -142,8 +135,7 @@ Item {
 
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: grid.sectionTimes[index] !== undefined
-                                      ? grid.sectionTimes[index] : ""
+                                text: sectionTimes.timeAt(index)
                                 font.pixelSize: 8
                                 color: "#78909C"
                             }
