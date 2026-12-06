@@ -528,6 +528,9 @@ ApplicationWindow {
     CourseEditor {
         id: editor
         objectName: "courseEditor"
+        // 「整学期」排到第几周、以及「仅这一天」是哪一周，都得知道当前课表的状态
+        totalWeeks: root.totalWeeks
+        currentWeek: root.currentWeek
     }
 
     // 「->」导课：先挑文件。真正的解析还没接上（Qt PDF 模块没装），

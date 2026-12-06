@@ -169,6 +169,24 @@ int main(int argc, char *argv[])
             });
         }
 
+        // COURSETABLE_SHOT_COURSE=<id>：直接打开某一门课的编辑框（带删除按钮那种），
+        // 用来核对「编辑态」长什么样，不用手点卡片
+        const QByteArray shotCourse = qgetenv("COURSETABLE_SHOT_COURSE");
+        if (!shotCourse.isEmpty()) {
+            const int courseId = shotCourse.toInt();
+            QTimer::singleShot(1100, &app, [&engine, courseId]() {
+                const QList<QObject *> roots = engine.rootObjects();
+                for (QObject *obj : roots) {
+                    QObject *editor = obj->findChild<QObject *>(QStringLiteral("courseEditor"));
+                    if (!editor)
+                        continue;
+                    QMetaObject::invokeMethod(editor, "openEdit",
+                                              Q_ARG(QVariant, QVariant(courseId)));
+                    break;
+                }
+            });
+        }
+
         if (!shotAction.isEmpty()) {
             // 支持逗号分隔的多个 objectName，前一个留 350ms 落定再动下一个，
             // 比如 "aiSettings,providerBox" = 先开设置弹窗、再展开它的下拉
