@@ -10,10 +10,11 @@ Rectangle {
     property string courseRoom: ""
     property string courseCategory: "" // 理论 / 实验 / 上机 / 实践
     property color cardColor: "#FFFFFF"
-    property bool editable: false
     property bool grayDay: false
 
-    signal clicked()
+    // 长按才开编辑框。单击什么都不做 —— 故意留空的：
+    // 手指在课表上划来划去，误碰一下就把编辑框弹出来太烦。
+    signal longPressed()
 
     // 绿卡和白卡深浅差得多，同一个字色压上去会糊。
     // 所以按底色深浅自动切字色：浅底用灰黑，深底用同色系的墨绿。
@@ -27,9 +28,7 @@ Rectangle {
     radius: 6
     color: grayDay ? "#C7C7C7" : cardColor
     border.width: 1
-    // 平时不画边框。底图是彩色的，再勒一圈线格子就太死了。
-    // 只有「改课」模式留一圈蓝框——那是提示这格能点，是功能不是装饰。
-    border.color: editable ? "#3F51B5" : "transparent"
+    border.color: "transparent"
     clip: true
 
     // 一格大节有 113 px 高，内容只有四五短行；
@@ -83,7 +82,7 @@ Rectangle {
     }
 
     TapHandler {
-        enabled: card.editable
-        onTapped: card.clicked()
+        // 单击这里故意不接（card.longPressed 只挂长按）
+        onLongPressed: card.longPressed()
     }
 }

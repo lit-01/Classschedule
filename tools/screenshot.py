@@ -13,7 +13,8 @@ SHOTS = os.path.join(BASE, "shots")
 
 CASES = [
     ("a-normal.png", {}),
-    ("b-edit.png", {"COURSETABLE_SHOT_EDIT": "1"}),
+    # 编辑已有课程（课程 id 1）—— 带「删除」的那种
+    ("b-edit.png", {"COURSETABLE_SHOT_COURSE": "1"}),
     ("c-dialog.png", {"COURSETABLE_SHOT_DIALOG": "1"}),
     ("f-import.png", {"COURSETABLE_SHOT_ACTION": "importDialog"}),
 ]

@@ -128,12 +128,11 @@ int main(int argc, char *argv[])
 
     // 调界面用的后门：设了 COURSETABLE_SHOT 就渲染一张图然后退出，
     // 方便不开窗口也能看 UI 长什么样。
-    //   COURSETABLE_SHOT_EDIT=1        → 先切到「改课」模式
     //   COURSETABLE_SHOT_DIALOG=1      → 先打开「添加课程」弹窗
+    //   COURSETABLE_SHOT_COURSE=<id>   → 先打开某门课的「编辑课程」（带删除按钮）
     //   COURSETABLE_SHOT_ACTION=<id>   → 先按 objectName 找控件、调它的 open()
     const QByteArray shotPath = qgetenv("COURSETABLE_SHOT");
     if (!shotPath.isEmpty()) {
-        const QByteArray shotEdit = qgetenv("COURSETABLE_SHOT_EDIT");
         const QByteArray shotDialog = qgetenv("COURSETABLE_SHOT_DIALOG");
         const QByteArray shotAction = qgetenv("COURSETABLE_SHOT_ACTION");
 
@@ -146,13 +145,6 @@ int main(int argc, char *argv[])
                 win->setPosition(420, 60);
         }
 
-        if (!shotEdit.isEmpty()) {
-            QTimer::singleShot(900, &app, [&engine]() {
-                const QList<QObject *> roots = engine.rootObjects();
-                for (QObject *obj : roots)
-                    obj->setProperty("editing", true);
-            });
-        }
 
         if (!shotDialog.isEmpty()) {
             QTimer::singleShot(1100, &app, [&engine]() {

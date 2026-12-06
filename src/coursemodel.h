@@ -102,6 +102,11 @@ public:
     Q_INVOKABLE int liveSlotCount(int day, int section, int week) const;
     Q_INVOKABLE int liveSlotIndex(int id, int week) const;
 
+    // 第 week 周这一格上画没画着卡片。网格点空白才开「加课」，
+    // 靠它判断手指落在的是空格子还是课件卡片。
+    // week <= 0 时不分周次（只看排没排课）。
+    Q_INVOKABLE bool hasCourseAt(int day, int section, int week = 0) const;
+
     void load();
     void save();
 

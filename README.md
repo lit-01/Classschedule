@@ -20,8 +20,15 @@
   改的是整套作息 —— 整个学期每一天都用这一份，不是给某一天某一节课单独改时间。
 - **法定节假日和调休补班日**从手机自带的日历里读（Android 走 JNI 读 `CalendarContract`），
   读不到的日期用内置兜底表。放假日的课整块变灰。
-- 「改课」模式：点右上角 `+/-` 打开，然后点空格子新建、点已有的课打开**「编辑课程」**。
-  里面能改课程名 / 老师 / 地点 / 星期 / 节次，也能一键**删除**（按两下，第二下才真删）。
+- **改课不用先开模式**：课表就是可以点的。
+  **点空格子** → 弹出「添加课程」，位置（星期 + 大节）已经按手指落点填好；
+  **长按已有的卡片** → 弹出「编辑课程」，课程名 / 老师 / 地点 / 类型全都带出来。
+  （单击卡片故意不响应，课表上划来划去不会误弹出编辑框。）
+- **节次不给选**：它由点在哪一格决定，编辑框里只把结果告诉你，比如「第 2 大节 · 10:00-11:40」。
+  星期倒是能改，方便把排错天的课挪回正确的那一天。
+- 编辑框里能选**类型**：理论 / 实验 / 上机 / 实践（另有「未标注」），
+  这个就是卡片上那行小字，跟课表 PDF 里 ★ ☆ ◆ ■ 的取值一致。
+- **删除**在编辑框左下角，红色的，按两下 —— 第一下变「确认删除」，3 秒内再点才真删。
   上课范围给了五档：**本学期（每周）**、**本学期 · 单周**、**本学期 · 双周**、
   **仅这一天**（就当临时加一节课）、**自定义周次**（起止周 + 单双周）。
   从 PDF 导进来的课周次可能是断开的（`4-8周,10-16周`），进编辑框会落在「自定义」，
@@ -33,7 +40,7 @@
 - **AI 能直接改课表**：一张课都没有的时候进对话页， 它会自己先开口要 PDF、问开学时间。
 - 卡片上显示**课程类别**（理论 / 实验 / 上机 / 实践，从课表 PDF 里那些
   ★ ☆ ◆ ■ 来的）。底色是白 / 青绿 / **樱花粉**三色轮换。
-- `IMG` 按钮（在 `+/-` 上面）能换主页那两张背景图 —— **顶部横幅**和**课表底图**，
+- `IMG` 按钮（在 `AI` 上面，横幅右下角那一列）能换主页那两张背景图 —— **顶部横幅**和**课表底图**，
   各支持「换一张」和「恢复默认」。选完图会先进一个**裁剪层**：拖动选框、拉右下角圆点
   调大小（比例锁死显示区的比例，裁下来不会变形），确认才生效。
 - **对话里能给 AI 发附件**（PDF / 图片，可多选）：PDF 本地抠文字、图片原图走视觉模型。
@@ -122,10 +129,10 @@ CourseTable/
 │  ├─ filebridge.*       把选择器给的路径（安卓是 content://）变成能读的本地文件
 │  ├─ sectiontimes.*     每大节的上课时间（PDF 里没有钟点，单独存一份）
 ├─ qml/
-│  ├─ Main.qml           顶栏（横幅 / 周次 / 年月 / 导课 / 改课开关）
+│  ├─ Main.qml           顶栏（横幅 / 周次 / 年月 / 导课 / AI / 换背景）
 │  ├─ CourseGrid.qml     课表网格 + 左侧节次列 + 星期表头
 │  ├─ CourseCard.qml     一格课程卡片
-│  ├─ CourseEditor.qml   加课 / 改课弹窗
+│  ├─ CourseEditor.qml   添加 / 编辑课程弹窗（含类型、周次范围、删除）
 │  └─ CropDialog.qml     换背景前的裁剪层（锁显示区比例）
 ├─ assets/               横幅和表格底图（编进 qrc，`-no-compress` 原样存）
 ├─ android/              Android 打包模板
@@ -146,8 +153,8 @@ CourseTable/
 
 ```bash
 COURSETABLE_SHOT=out.png              # 输出路径，设了就进截图模式
-COURSETABLE_SHOT_EDIT=1               # 先切到「改课」模式
-COURSETABLE_SHOT_DIALOG=1             # 先打开「加课」弹窗
+COURSETABLE_SHOT_DIALOG=1             # 先打开「添加课程」弹窗
+COURSETABLE_SHOT_COURSE=1             # 先打开 id=1 那门课的「编辑课程」（带删除）
 COURSETABLE_SHOT_ACTION=importDialog  # 按 objectName 找控件、调它的 open()
 COURSETABLE_SHOT_DELAY=9000           # 抓图前等多久（毫秒），默认 2400
 
@@ -161,8 +168,8 @@ COURSETABLE_PDF_OUT=result.txt
 `tools/` 下的脚本（跑它们要用隔离 venv 里的 Python：
 `~/.workbuddy/binaries/python/envs/default/Scripts/python.exe`）：
 
-- `screenshot.py` —— 批量生成 `shots/a-normal.png`（普通）、`b-edit.png`（改课）、
-  `c-dialog.png`（加课弹窗）。
+- `screenshot.py` —— 批量生成 `shots/a-normal.png`（普通）、`b-edit.png`（编辑已有课程）、
+  `c-dialog.png`（添加课程弹窗）。
 - `shot_dialog.py` —— 单独抓「导课」的文件选择对话框。它是**独立顶层窗口**，
   `QQuickWindow::grabWindow()` 只抓得到主窗口，所以要 `EnumWindows` 找到它的 HWND、
   取真实可见边框（用 `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)`，

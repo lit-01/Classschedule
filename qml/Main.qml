@@ -32,9 +32,6 @@ ApplicationWindow {
     // 一天 5 个大节（一次课 = 两小节），行数由模型给，别在这儿写死
     readonly property int maxSections: courseModel.maxSections
 
-    // 「改课」模式：打开后点格子才能改课 / 加课
-    property bool editing: false
-
     // 选文件用哪套对话框：手机上必须用系统的（Qt 自绘那个在安卓上又慢又难翻，
     // 而且藏不到文件管理器深处）；桌面继续用内置的，截图脚本才抓得到它。
     readonly property bool nativeFileDialog: Qt.platform.os === "android"
@@ -244,8 +241,8 @@ ApplicationWindow {
                 label: "AI"
                 labelSize: 12
                 active: root.showChat
-                anchors.right: plusMinus.left
-                anchors.rightMargin: 6
+                anchors.right: parent.right
+                anchors.rightMargin: 8
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 8
                 // 点一下切到对话页（再点切回课表），长按进设置
@@ -253,27 +250,15 @@ ApplicationWindow {
                 onLongPressed: aiSettings.open()
             }
 
-            // 换主页背景图：贴 +/- 上面
+            // 换主页背景图：贴 AI 上面
             NavButton {
                 label: "IMG"
                 labelSize: 10
-                anchors.right: plusMinus.right
-                anchors.bottom: plusMinus.top
-                anchors.bottomMargin: 6
-                onTapped: bgSettings.open()
-            }
-
-            // 改课开关：贴横幅右下
-            NavButton {
-                id: plusMinus
-                label: "+/-"
-                labelSize: 14
-                active: root.editing
                 anchors.right: parent.right
-                anchors.bottom: parent.bottom
                 anchors.rightMargin: 8
-                anchors.bottomMargin: 8
-                onTapped: root.editing = !root.editing
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 8 + 32 + 6
+                onTapped: bgSettings.open()
             }
         }
 
@@ -286,7 +271,6 @@ ApplicationWindow {
             visible: !root.showChat
             currentWeek: root.currentWeek
             maxSections: root.maxSections
-            editable: root.editing
             revision: root.dateRevision
 
             onCourseTapped: function (courseId) { editor.openEdit(courseId) }

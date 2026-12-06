@@ -7,9 +7,6 @@ Item {
     property int currentWeek: 1
     property int maxSections: 5
 
-    // 只有处于「改课」模式时，点格子才有反应
-    property bool editable: false
-
     // 学期起始日改了之后，靠它把表头日期重算一遍
     property int revision: 0
 
@@ -196,13 +193,16 @@ Item {
                 // 点空格子 → 直接在这个位置加课
                 // 用 TapHandler 而不是 MouseArea：MouseArea 会把 Flickable
                 // 的滑动一并吃掉，课表就滚不动了。
+                // 这格已经挂着课就别开「加课」框 —— 那种情况交给卡片的长按。
                 TapHandler {
-                    enabled: grid.editable
                     onTapped: function (eventPoint) {
                         const day = Math.floor(eventPoint.position.x / grid.colWidth) + 1
                         const section = Math.floor(eventPoint.position.y / grid.rowHeight) + 1
-                        grid.emptyCellTapped(Math.min(Math.max(day, 1), 7),
-                                             Math.min(Math.max(section, 1), grid.maxSections))
+                        const d = Math.min(Math.max(day, 1), 7)
+                        const s = Math.min(Math.max(section, 1), grid.maxSections)
+                        if (courseModel.hasCourseAt(d, s, grid.currentWeek))
+                            return
+                        grid.emptyCellTapped(d, s)
                     }
                 }
 
@@ -260,10 +260,9 @@ Item {
                             courseRoom: model.room
                             courseCategory: model.category
                             cardColor: model.color
-                            editable: grid.editable
                             grayDay: cell.grayDay
 
-                            onClicked: grid.courseTapped(model.courseId)
+                            onLongPressed: grid.courseTapped(model.courseId)
                         }
                     }
                 }

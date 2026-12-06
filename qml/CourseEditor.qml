@@ -4,7 +4,9 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 // 课程编辑：新建 / 修改 / 删除都在这一个框里。
-// 点空格子进来是新建，点已有的卡片进来是修改（下面会多出一个「删除」）。
+//   - 点课表上没课的地方进来 → 新建，位置（星期 + 大节）已经定好，只要填课的内容
+//   - 长按已有的卡片进来 → 修改，内容全都填好了，下面会多出一个「删除」
+// 节次不给选：它由手指落在哪一格决定，框里只把结果告诉你。
 Dialog {
     id: editor
 
@@ -14,6 +16,11 @@ Dialog {
     // 由 Main.qml 传进来：整学期到第几周、现在第几周（「仅这一天」要用）
     property int totalWeeks: 20
     property int currentWeek: 1
+
+    // 这门课占哪几个大节。新建时由点中的格子给，改课时照搬原来的。
+    // 界面上只读 —— 位置是手指点出来的，不是在下拉里挑的。
+    property int anchorStart: 1
+    property int anchorEnd: 1
 
     // 原来这门课带的精确周次（导课导进来的可能是 4-8周,10-16周 这种断开的）。
     // 进来时先记着，用户没动范围就原样存回去，别把数据改坏。
@@ -29,18 +36,10 @@ Dialog {
     // 之后新建/编辑切换时那行提示就乱了。
     property string errorText: ""
 
-    // 一天 5 大节（一次课 = 两小节）
-    readonly property var sectionOptions: [1, 2, 3, 4, 5]
-
-    // 下拉里顺手把时间写出来。时间来自 sectionTimes（长按左侧栏能改），
-    // 不写死在这儿，改了作息这里跟着变。
-    readonly property var sectionLabels: {
-        const t = sectionTimes.times
-        const out = []
-        for (let i = 0; i < t.length; ++i)
-            out.push((i + 1) + "  " + t[i])
-        return out
-    }
+    // 类型：课表 PDF 里用 ★ ☆ ◆ ■ 标的那几种，加上「未标注」（存空串）
+    readonly property var categoryOptions: [
+        qsTr("未标注"), qsTr("理论"), qsTr("实验"), qsTr("上机"), qsTr("实践")
+    ]
 
     // 0 = 表里没给周次（卡片不显示那一行，每周都上）
     readonly property var weekOptions: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
@@ -56,11 +55,22 @@ Dialog {
 
     readonly property bool customRange: rangeBox.currentIndex === 4
 
+    // 只读的节次说明：「第 2 大节 · 10:00-11:40」。
+    // 时间来自 sectionTimes（长按左侧栏能改），不写死在这儿。
+    readonly property string sectionText: {
+        const a = editor.anchorStart
+        const b = editor.anchorEnd
+        const span = (a === b) ? String(a) : (a + "—" + b)
+        const slots = sectionTimes.times
+        const t = (slots && slots[a - 1]) ? (" · " + slots[a - 1]) : ""
+        return qsTr("第 %1 大节%2").arg(span).arg(t)
+    }
+
     modal: true
     anchors.centerIn: parent
     width: 340
     padding: 16
-    title: qsTr("编辑课程")
+    title: editor.editId > 0 ? qsTr("编辑课程") : qsTr("添加课程")
 
     onClosed: {
         editor.confirmDelete = false
@@ -74,13 +84,16 @@ Dialog {
         editor.rangeTouched = false
         editor.confirmDelete = false
 
+        const s = Math.max(1, Math.min(courseModel.maxSections, section))
+        editor.anchorStart = s
+        editor.anchorEnd = s
+
         nameField.text = ""
         teacherField.text = ""
         roomField.text = ""
         dayBox.currentIndex = (day >= 1 && day <= 7) ? day - 1 : 0
-        const s = (section >= 1 && section <= editor.sectionOptions.length) ? section - 1 : 0
-        startSectionBox.currentIndex = s
-        endSectionBox.currentIndex = s
+        // 默认「理论」——绝大多数课都是，实验 / 上机自己切
+        categoryBox.currentIndex = 1
         // 新建默认就按「本学期」排，跟大多数课一样
         rangeBox.currentIndex = 0
         startWeekBox.currentIndex = 1
@@ -101,12 +114,14 @@ Dialog {
         editor.originalWeeks = (c.weeks && c.weeks.length > 0) ? c.weeks.slice() : []
         editor.originalWeeksLabel = c.weeksLabel !== undefined ? c.weeksLabel : ""
 
+        editor.anchorStart = c.startSection
+        editor.anchorEnd = c.endSection
+
         nameField.text = c.name
         teacherField.text = c.teacher
         roomField.text = c.room
         dayBox.currentIndex = c.day - 1
-        startSectionBox.currentIndex = c.startSection - 1
-        endSectionBox.currentIndex = c.endSection - 1
+        categoryBox.currentIndex = editor.categoryIndex(c.category)
         startWeekBox.currentIndex = Math.max(0, Math.min(25, c.startWeek))
         endWeekBox.currentIndex = Math.max(0, Math.min(25, c.endWeek))
         weekTypeBox.currentIndex = c.weekType
@@ -115,6 +130,17 @@ Dialog {
         rangeBox.currentIndex = editor.detectRange(c)
 
         editor.open()
+    }
+
+    // 类别字符串 → 下拉下标。认不出来的（老数据里可能有别的写法）就先算「未标注」
+    function categoryIndex(cat) {
+        if (!cat || cat.length === 0)
+            return 0
+        for (let i = 1; i < editor.categoryOptions.length; ++i) {
+            if (editor.categoryOptions[i] === cat)
+                return i
+        }
+        return 0
     }
 
     // 把一门课反推成「范围」下拉的下标
@@ -170,6 +196,7 @@ Dialog {
         let endWeek = 0
         let weekType = 0
         let weeks = []
+        let weeksLabel = ""
 
         if (range === 0) {
             startWeek = 1
@@ -196,26 +223,31 @@ Dialog {
             }
             weekType = weekTypeBox.currentIndex
 
-            // 原来就是断开的周次，而且用户没动范围也没动起止周 —— 原样保留，
+            // 原来就是断开的周次，而且用户没动范围 —— 原样保留，
             // 别拿 start/end 重算把中间那段丢了
             if (!editor.rangeTouched && editor.originalWeeks.length > 0) {
                 weeks = editor.originalWeeks
                 startWeek = weeks[0]
                 endWeek = weeks[weeks.length - 1]
+                weeksLabel = editor.originalWeeksLabel
             }
         }
 
+        const catIndex = categoryBox.currentIndex
         const data = {
             "name": nameField.text.trim(),
             "teacher": teacherField.text.trim(),
             "room": roomField.text.trim(),
+            "category": catIndex > 0 ? editor.categoryOptions[catIndex] : "",
+            // 节次是点出来的，不是选的：原样带回去，只可能被星期改掉横向位置
             "day": dayBox.currentIndex + 1,
-            "startSection": editor.sectionOptions[startSectionBox.currentIndex],
-            "endSection": editor.sectionOptions[endSectionBox.currentIndex],
+            "startSection": editor.anchorStart,
+            "endSection": editor.anchorEnd,
             "startWeek": startWeek,
             "endWeek": endWeek,
             "weekType": weekType,
-            "weeks": weeks
+            "weeks": weeks,
+            "weeksLabel": weeksLabel
         }
 
         if (editor.editId > 0)
@@ -265,6 +297,16 @@ Dialog {
         }
 
         Label {
+            text: qsTr("类型")
+            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+        }
+        ComboBox {
+            id: categoryBox
+            Layout.fillWidth: true
+            model: editor.categoryOptions
+        }
+
+        Label {
             text: qsTr("星期")
             Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
         }
@@ -275,35 +317,18 @@ Dialog {
                     qsTr("周五"), qsTr("周六"), qsTr("周日")]
         }
 
+        // ---------- 节次：只读，位置由点在哪一格决定 ----------
         Label {
             text: qsTr("节次")
             Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
         }
-        RowLayout {
+        Label {
             Layout.fillWidth: true
-            spacing: 4
-
-            // 下拉列表里带上时间，省得记第几大节是几点；
-            // 收起时只显示序号，不然 74 px 放不下整行
-            ComboBox {
-                id: startSectionBox
-                Layout.preferredWidth: 74
-                model: editor.sectionLabels
-                displayText: String(editor.sectionOptions[currentIndex])
-                popup.width: 170
-            }
-            Label {
-                text: "—"
-                color: "#90A4AE"
-            }
-            ComboBox {
-                id: endSectionBox
-                Layout.preferredWidth: 74
-                model: editor.sectionLabels
-                displayText: String(editor.sectionOptions[currentIndex])
-                popup.width: 170
-            }
-            Item { Layout.fillWidth: true }
+            Layout.alignment: Qt.AlignVCenter
+            text: editor.sectionText
+            font.pixelSize: 13
+            color: "#37474F"
+            elide: Text.ElideRight
         }
 
         // ---------- 上课范围：整学期 / 单双周 / 本日 / 自定义 ----------

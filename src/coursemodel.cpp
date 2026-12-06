@@ -391,9 +391,23 @@ int CourseModel::liveSlotCount(int day, int section, int week) const
     return n;
 }
 
-int CourseModel::liveSlotIndex(int id, int week) const
+// 第 week 周这一格画没画卡片。跨节次的课（1-2 大节）两行都算「有课」，
+// 不然点在下半截会弹出「加课」框，跟卡片打架。
+// 这周不上的课不算 —— 格子里看着是空的，那就该能加课。
+bool CourseModel::hasCourseAt(int day, int section, int week) const
 {
-    const int row = indexOfId(id);
+    for (const Course &c : m_courses) {
+        if (c.day != day || section < c.startSection || section > c.endSection)
+            continue;
+        if (week > 0 && !c.activeInWeek(week))
+            continue;
+        return true;
+    }
+    return false;
+}
+
+int CourseModel::liveSlotIndex(int id, int week) const
+{    const int row = indexOfId(id);
     if (row < 0)
         return 0;
 
