@@ -35,6 +35,20 @@ Item {
     signal courseTapped(int courseId)
     signal emptyCellTapped(int day, int section)
 
+    // 手指落在哪一格。给的是「相对课表左上角的坐标」——
+    // 点的时候从 TapEvent 里拿 position，长按的时候从 handler 自己的 point 里拿
+    // （onLongPressed 这个信号不带参数，照 onTapped 那样去读 eventPoint 会报
+    //  "Cannot read property 'position' of undefined"，按下去就完全没反应）。
+    function openEmptyCell(pos) {
+        const day = Math.floor(pos.x / colWidth) + 1
+        const section = Math.floor(pos.y / rowHeight) + 1
+        const d = Math.min(Math.max(day, 1), 7)
+        const s = Math.min(Math.max(section, 1), maxSections)
+        if (courseModel.hasCourseAt(d, s, currentWeek))
+            return
+        emptyCellTapped(d, s)
+    }
+
     // ---------- 整块课表的底图（星期表头那一行也盖到） ----------
     // 原图是竖构图，按高度铺满、左右各裁掉一点点
     Image {
@@ -190,20 +204,20 @@ Item {
                     }
                 }
 
-                // 点空格子 → 直接在这个位置加课
+                // 空格子 → 直接在这个位置加课。点一下、长按都算：
+                // 卡片那边是长按进的编辑，手上一个手势习惯了，在空格子上按着不放
+                // 也是正常反应，不能让它石沉大海。
                 // 用 TapHandler 而不是 MouseArea：MouseArea 会把 Flickable
                 // 的滑动一并吃掉，课表就滚不动了。
                 // 这格已经挂着课就别开「加课」框 —— 那种情况交给卡片的长按。
                 TapHandler {
+                    id: emptyCellTap
+
                     onTapped: function (eventPoint) {
-                        const day = Math.floor(eventPoint.position.x / grid.colWidth) + 1
-                        const section = Math.floor(eventPoint.position.y / grid.rowHeight) + 1
-                        const d = Math.min(Math.max(day, 1), 7)
-                        const s = Math.min(Math.max(section, 1), grid.maxSections)
-                        if (courseModel.hasCourseAt(d, s, grid.currentWeek))
-                            return
-                        grid.emptyCellTapped(d, s)
+                        grid.openEmptyCell(eventPoint.position)
                     }
+                    // 长按这个信号不带参数，位置从 handler 自己的 point 取
+                    onLongPressed: grid.openEmptyCell(emptyCellTap.point.position)
                 }
 
                 // 课程卡片

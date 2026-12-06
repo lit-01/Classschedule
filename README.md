@@ -24,7 +24,8 @@
 - **法定节假日和调休补班日**从手机自带的日历里读（Android 走 JNI 读 `CalendarContract`），
   读不到的日期用内置兜底表。放假日的课整块变灰。
 - **改课不用先开模式**：课表就是可以点的。
-  **点空格子** → 弹出「添加课程」，位置（星期 + 大节）已经按手指落点填好；
+  **点空格子或长按空格子** → 弹出「添加课程」（两个手势都认，手上习惯哪个都行），
+  位置（星期 + 大节）已经按手指落点填好；
   **长按已有的卡片** → 弹出「编辑课程」，课程名 / 老师 / 地点 / 类型全都带出来。
   （单击卡片故意不响应，课表上划来划去不会误弹出编辑框。）
 - **星期和节次都不给选**：点在哪一格，位置就定在哪一格，弹窗标题旁边会写着
@@ -179,6 +180,10 @@ COURSETABLE_PDF_OUT=result.txt
 
 - `screenshot.py` —— 批量生成 `shots/a-normal.png`（普通）、`b-edit.png`（编辑已有课程）、
   `c-dialog.png`（添加课程弹窗）。
+- `click_test.py` —— 验手势用的**真鼠标**点击 / 长按：按「周几 + 第几大节」算出格子的
+  物理坐标，点完立刻截图。`python tools/click_test.py reallong 7 2 out.png`。
+  注意 `PostMessage` 投进去的鼠标消息 Qt 不吃（点 AI 按钮都没反应），必须走
+  `SetCursorPos` + `mouse_event`，所以它会真的动一下光标，跑的时候别抢鼠标用。
 - `shot_dialog.py` —— 单独抓「导课」的文件选择对话框。它是**独立顶层窗口**，
   `QQuickWindow::grabWindow()` 只抓得到主窗口，所以要 `EnumWindows` 找到它的 HWND、
   取真实可见边框（用 `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)`，
