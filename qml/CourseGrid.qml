@@ -204,18 +204,13 @@ Item {
                     }
                 }
 
-                // 空格子 → 直接在这个位置加课。点一下、长按都算：
-                // 卡片那边是长按进的编辑，手上一个手势习惯了，在空格子上按着不放
-                // 也是正常反应，不能让它石沉大海。
+                // 只认长按，单击一律不弹框 —— 课表上划来划去、手指蹭一下就弹个
+                // 「添加课程」太容易误触。卡片那边也是长按，手势统一。
                 // 用 TapHandler 而不是 MouseArea：MouseArea 会把 Flickable
                 // 的滑动一并吃掉，课表就滚不动了。
-                // 这格已经挂着课就别开「加课」框 —— 那种情况交给卡片的长按。
                 TapHandler {
                     id: emptyCellTap
 
-                    onTapped: function (eventPoint) {
-                        grid.openEmptyCell(eventPoint.position)
-                    }
                     // 长按这个信号不带参数，位置从 handler 自己的 point 取
                     onLongPressed: grid.openEmptyCell(emptyCellTap.point.position)
                 }
