@@ -29,18 +29,27 @@ Dialog {
     property var originalWeeks: []
     // 原文（"1-16周" / "4-8周,10-16周"），界面上直接摆这句比列一串数字短
     property string originalWeeksLabel: ""
-    property bool rangeTouched: false
+    // 没有精确周次的老课（只存了起止周 + 单双周）靠这三个原样带回去
+    property int originalStartWeek: 0
+    property int originalEndWeek: 0
+    property int originalWeekType: 0
+
+    // 用户有没有动过「周次」那一行（起止周 / 单双周）。
+    // 没动过就表示「这门课的周次照旧」，保存时别拿默认值把它覆盖掉。
+    property bool weeksTouched: false
 
     // 删除要按两下：第一下变「确认删除」，3 秒内没再按就复位
     property bool confirmDelete: false
 
-    // 删除只作用在「哪几周」这个范围上，默认就是本周 ——
-    // 想停一周课，进来按两下就完事；想一次删一段，把两个框改了再删。
+    // 「周次」那一行就是编辑范围，删除也跟着它走 —— 两处共用一份值，不搞两个选择器。
+    // 默认落在本周：想停一周课，进来按两下就完事；想一次删一段，把两个框改了再删。
     // weekOptions 的下标正好等于周号（0 那个是「—」），所以直接拿下标当周号。
-    readonly property int deleteFromWeek: Math.max(1, Math.min(delFromBox.currentIndex,
-                                                               delToBox.currentIndex))
-    readonly property int deleteToWeek: Math.max(1, Math.max(delFromBox.currentIndex,
-                                                             delToBox.currentIndex))
+    readonly property int editFromWeek: startWeekBox.currentIndex
+    readonly property int editToWeek: endWeekBox.currentIndex
+    readonly property int deleteFromWeek: Math.max(1, Math.min(editor.editFromWeek,
+                                                               editor.editToWeek))
+    readonly property int deleteToWeek: Math.max(1, Math.max(editor.editFromWeek,
+                                                             editor.editToWeek))
 
     // 删完 3 秒内给个回执（还剩下几周要上），免得看不出倒底删掉没有
     property string statusText: ""
@@ -58,16 +67,6 @@ Dialog {
     readonly property var weekOptions: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
                                         15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]
 
-    readonly property var rangeOptions: [
-        qsTr("本学期（每周）"),
-        qsTr("本学期 · 单周"),
-        qsTr("本学期 · 双周"),
-        qsTr("仅这一天"),
-        qsTr("自定义周次")
-    ]
-
-    readonly property bool customRange: rangeBox.currentIndex === 4
-
     readonly property var dayNames: [qsTr("周一"), qsTr("周二"), qsTr("周三"), qsTr("周四"),
                                     qsTr("周五"), qsTr("周六"), qsTr("周日")]
 
@@ -84,18 +83,48 @@ Dialog {
         return qsTr("%1 · 第 %2 大节%3").arg(day).arg(span).arg(t)
     }
 
-    // 删除范围写成人话：「第 14 周」/「第 5—8 周」
+    // 「第 14 周」/「第 5—8 周」
     readonly property string deleteRangeText: editor.deleteFromWeek === editor.deleteToWeek
         ? qsTr("第 %1 周").arg(editor.deleteFromWeek)
         : qsTr("第 %1—%2 周").arg(editor.deleteFromWeek).arg(editor.deleteToWeek)
 
-    // 起止框拖反了也不会删错：真要动手时上下自动对调
-    function resetDeleteRange() {
-        const w = Math.max(1, Math.min(25, editor.currentWeek))
-        if (delFromBox) {
-            delFromBox.currentIndex = w
-            delToBox.currentIndex = w
+    // 这门课本来上哪些周，用一句短话说清楚（弹窗里要拿来提示「不动就保留」）
+    readonly property string originalWeeksText: {
+        if (editor.originalWeeksLabel.length > 0)
+            return editor.originalWeeksLabel
+        if (editor.originalWeeks.length > 0)
+            return qsTr("%1-%2周").arg(editor.originalWeeks[0])
+                                  .arg(editor.originalWeeks[editor.originalWeeks.length - 1])
+        // 只存了起止周 + 单双周的老课
+        if (editor.originalStartWeek > 0 && editor.originalEndWeek > 0) {
+            let t = qsTr("%1-%2周").arg(editor.originalStartWeek).arg(editor.originalEndWeek)
+            if (editor.originalWeekType === 1)
+                t += qsTr("(单)")
+            else if (editor.originalWeekType === 2)
+                t += qsTr("(双)")
+            return t
         }
+        return ""
+    }
+
+    // 周次那一行下面那行灰字的全部内容
+    readonly property string rangeHint: {
+        let s = qsTr("「删除」只删掉 %1 的课。").arg(editor.deleteRangeText)
+        if (editor.editId > 0 && !editor.weeksTouched && editor.originalWeeksText.length > 0)
+            s += qsTr("周次不动的话，这门课原来的 %1 原样保留。").arg(editor.originalWeeksText)
+        return s
+    }
+
+    // 把周次那一行重置到指定的起止周（删除范围、新建默认值都走这儿）
+    function resetWeekRow(fromWeek, toWeek, typeIndex) {
+        const a = Math.max(0, Math.min(25, fromWeek))
+        const b = Math.max(0, Math.min(25, toWeek))
+        if (startWeekBox) {
+            startWeekBox.currentIndex = a
+            endWeekBox.currentIndex = b
+            weekTypeBox.currentIndex = typeIndex
+        }
+        editor.weeksTouched = false
         editor.statusText = ""
     }
 
@@ -165,7 +194,9 @@ Dialog {
         editor.errorText = ""
         editor.originalWeeks = []
         editor.originalWeeksLabel = ""
-        editor.rangeTouched = false
+        editor.originalStartWeek = 0
+        editor.originalEndWeek = 0
+        editor.originalWeekType = 0
         editor.confirmDelete = false
         editor.statusText = ""
 
@@ -179,11 +210,10 @@ Dialog {
         editor.anchorDay = (day >= 1 && day <= 7) ? day : 1
         // 默认「理论」——绝大多数课都是，实验 / 上机自己切
         categoryBox.currentIndex = 1
-        // 新建默认就按「本学期」排，跟大多数课一样
-        rangeBox.currentIndex = 0
-        startWeekBox.currentIndex = 1
-        endWeekBox.currentIndex = Math.max(1, Math.min(25, editor.totalWeeks))
-        weekTypeBox.currentIndex = 0
+        // 新建的课从本周开始、上到学期末：学期中加课不会倒着填进前几周，
+        // 也不会只活一周就消失
+        editor.resetWeekRow(editor.currentWeek,
+                            Math.max(1, Math.min(25, editor.totalWeeks)), 0)
         editor.open()
     }
 
@@ -195,10 +225,12 @@ Dialog {
         editor.editId = courseId
         editor.errorText = ""
         editor.confirmDelete = false
-        editor.rangeTouched = false
         editor.statusText = ""
         editor.originalWeeks = (c.weeks && c.weeks.length > 0) ? c.weeks.slice() : []
         editor.originalWeeksLabel = c.weeksLabel !== undefined ? c.weeksLabel : ""
+        editor.originalStartWeek = c.startWeek
+        editor.originalEndWeek = c.endWeek
+        editor.originalWeekType = c.weekType
 
         editor.anchorDay = c.day
         editor.anchorStart = c.startSection
@@ -208,15 +240,10 @@ Dialog {
         teacherField.text = c.teacher
         roomField.text = c.room
         categoryBox.currentIndex = editor.categoryIndex(c.category)
-        startWeekBox.currentIndex = Math.max(0, Math.min(25, c.startWeek))
-        endWeekBox.currentIndex = Math.max(0, Math.min(25, c.endWeek))
-        weekTypeBox.currentIndex = c.weekType
 
-        // 反推该落在哪个范围档上，让用户一眼看懂这门课是怎么排的
-        rangeBox.currentIndex = editor.detectRange(c)
-
-        // 删除范围默认落在本周：想停这一周的课，进来按两下删除就完了
-        editor.resetDeleteRange()
+        // 周次那一行默认落在本周 —— 它既是这课的编辑范围也是删除范围，
+        // 想停这一周的课，进来按两下删除就完了；想改整门课的周次，改这两个框再保存。
+        editor.resetWeekRow(editor.currentWeek, editor.currentWeek, 0)
 
         editor.open()
     }
@@ -232,47 +259,6 @@ Dialog {
         return 0
     }
 
-    // 把一门课反推成「范围」下拉的下标
-    function detectRange(c) {
-        const tw = Math.max(1, editor.totalWeeks)
-        const wt = c.weekType
-
-        // 精确周次优先 —— 导课进来的那种断开的周次要单独认
-        const ws = (c.weeks && c.weeks.length > 0) ? c.weeks : []
-
-        if (ws.length === 0) {
-            // 老字段表达的那种：1 到总周数就是整学期，否则算自定义
-            if (c.startWeek === 1 && c.endWeek >= tw && wt === 0)
-                return 0
-            if (c.startWeek === 1 && c.endWeek >= tw && wt === 1)
-                return 1
-            if (c.startWeek === 1 && c.endWeek >= tw && wt === 2)
-                return 2
-            if (c.startWeek === c.endWeek && c.startWeek === editor.currentWeek)
-                return 3
-            return 4
-        }
-
-        if (ws.length === 1 && ws[0] === editor.currentWeek)
-            return 3
-
-        // 连续的 1..totalWeeks，再看单双
-        let fromOne = true
-        for (let i = 0; i < ws.length; ++i) {
-            if (ws[i] !== i + 1) {
-                fromOne = false
-                break
-            }
-        }
-        if (fromOne && ws.length === tw) {
-            const odd = ws.every(function (w) { return w % 2 === 1 })
-            const even = ws.every(function (w) { return w % 2 === 0 })
-            return odd ? 1 : (even ? 2 : 0)
-        }
-
-        return 4
-    }
-
     function submit() {
         if (nameField.text.trim().length === 0) {
             editor.errorText = qsTr("课程名得填一个")
@@ -280,46 +266,39 @@ Dialog {
         }
         editor.errorText = ""
 
-        const range = rangeBox.currentIndex
-        let startWeek = 0
-        let endWeek = 0
-        let weekType = 0
+        // 周次那一行就是这门课的编辑范围，直接读那两个框
+        let startWeek = editor.weekOptions[startWeekBox.currentIndex]
+        let endWeek = editor.weekOptions[endWeekBox.currentIndex]
+        let weekType = weekTypeBox.currentIndex
         let weeks = []
         let weeksLabel = ""
 
-        if (range === 0) {
-            startWeek = 1
-            endWeek = Math.max(1, editor.totalWeeks)
-        } else if (range === 1) {
-            startWeek = 1
-            endWeek = Math.max(1, editor.totalWeeks)
-            weekType = 1
-        } else if (range === 2) {
-            startWeek = 1
-            endWeek = Math.max(1, editor.totalWeeks)
-            weekType = 2
-        } else if (range === 3) {
-            // 只上这一周这一次
-            startWeek = editor.currentWeek
-            endWeek = editor.currentWeek
-        } else {
-            // 自定义：可能带「—」表示不限周次
-            startWeek = editor.weekOptions[startWeekBox.currentIndex]
-            endWeek = editor.weekOptions[endWeekBox.currentIndex]
-            if (startWeek <= 0 || endWeek <= 0) {
-                startWeek = 0
-                endWeek = 0
-            }
-            weekType = weekTypeBox.currentIndex
+        // 起止拖反了也认，按小-大存
+        if (startWeek > endWeek) {
+            const t = startWeek
+            startWeek = endWeek
+            endWeek = t
+        }
 
-            // 原来就是断开的周次，而且用户没动范围 —— 原样保留，
-            // 别拿 start/end 重算把中间那段丢了
-            if (!editor.rangeTouched && editor.originalWeeks.length > 0) {
+        // 周次没动过 = 这门课的周次照旧。导课带进来的那种断开的周次
+        // （4-8周,10-16周）也靠这一条原样保留，不会被两个框重算丢掉中间那段。
+        if (editor.editId > 0 && !editor.weeksTouched) {
+            if (editor.originalWeeks.length > 0) {
                 weeks = editor.originalWeeks
                 startWeek = weeks[0]
                 endWeek = weeks[weeks.length - 1]
+                weekType = 0
                 weeksLabel = editor.originalWeeksLabel
+            } else {
+                startWeek = editor.originalStartWeek
+                endWeek = editor.originalEndWeek
+                weekType = editor.originalWeekType
             }
+        } else if (startWeek <= 0 || endWeek <= 0) {
+            // 选到「—」就是不限周次，每周都上
+            startWeek = 0
+            endWeek = 0
+            weekType = 0
         }
 
         const catIndex = categoryBox.currentIndex
@@ -416,29 +395,17 @@ Dialog {
             // 星期和节次不在表单里 —— 它们跟标题一起写在上面那行了，
             // 因为改课的时候这两样本来就该跟着课走，不留一行下拉给人乱挪。
 
-            // ---------- 上课范围：整学期 / 单双周 / 本日 / 自定义 ----------
-            Label {
-                text: qsTr("范围")
-                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-            }
-            ComboBox {
-                id: rangeBox
-                Layout.fillWidth: true
-                model: editor.rangeOptions
-                onActivated: editor.rangeTouched = true
-            }
-
-            // 只有选「自定义」才露出起止周。单双周挤在同一行 ——
-            // 编辑框本来就长，多一行小屏上就得滚动才看得见「删除范围」。
+            // ---------- 周次：既是这课的编辑范围，也是「删除」的范围 ----------
+            // 默认落在本周，所以停一周课进来按两下删除就完事；
+            // 想改整门课的周次，把这两个框改了再保存。
+            // 单双周挤在同一行 —— 编辑框本来就长，多一行小屏上就得滚动。
             Label {
                 text: qsTr("周次")
                 Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                visible: editor.customRange
             }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
-                visible: editor.customRange
 
                 ComboBox {
                     id: startWeekBox
@@ -450,6 +417,8 @@ Dialog {
                     model: editor.weekOptions
                     displayText: editor.weekOptions[currentIndex] === 0
                                  ? "—" : String(editor.weekOptions[currentIndex])
+                    // 动了这一行就表示「周次要改」，保存时不再沿用原来的
+                    onActivated: editor.weeksTouched = true
                 }
                 Label {
                     text: "—"
@@ -463,6 +432,8 @@ Dialog {
                     model: editor.weekOptions
                     displayText: editor.weekOptions[currentIndex] === 0
                                  ? "—" : String(editor.weekOptions[currentIndex])
+                    // 动了这一行就表示「周次要改」，保存时不再沿用原来的
+                    onActivated: editor.weeksTouched = true
                 }
                 ComboBox {
                     id: weekTypeBox
@@ -471,51 +442,16 @@ Dialog {
                     leftPadding: 5
                     rightPadding: 8
                     model: [qsTr("每周"), qsTr("单周"), qsTr("双周")]
+                    onActivated: editor.weeksTouched = true
                 }
             }
 
-            // ---------- 删除范围：只删这一段的课，别的周照上 ----------
-            // 默认本周。停一周课不用改这里，直接按「删除」；
-            // 想一次删一段，把两个框改成想要的起止再删。
-            Label {
-                text: qsTr("删除范围")
-                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                visible: editor.editId > 0
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 4
-                visible: editor.editId > 0
-
-                ComboBox {
-                    id: delFromBox
-                    Layout.preferredWidth: 94
-                    leftPadding: 5
-                    rightPadding: 8
-                    model: editor.weekOptions
-                    displayText: qsTr("%1 周").arg(editor.weekOptions[currentIndex])
-                }
-                Label {
-                    text: "—"
-                    color: "#90A4AE"
-                }
-                ComboBox {
-                    id: delToBox
-                    Layout.preferredWidth: 94
-                    leftPadding: 5
-                    rightPadding: 8
-                    model: editor.weekOptions
-                    displayText: qsTr("%1 周").arg(editor.weekOptions[currentIndex])
-                }
-                Item { Layout.fillWidth: true }
-            }
-
+            // 「删除」跟着上面那一行走，这里只把话说清楚
             Label {
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
                 visible: editor.editId > 0
-                text: qsTr("只会删掉 %1 的课，其他周照旧；删空才整门消失。")
-                          .arg(editor.deleteRangeText)
+                text: editor.rangeHint
                 font.pixelSize: 11
                 color: "#90A4AE"
                 wrapMode: Text.WordWrap
@@ -529,21 +465,6 @@ Dialog {
                 text: editor.statusText
                 font.pixelSize: 11
                 color: "#2E7D32"
-                wrapMode: Text.WordWrap
-            }
-
-            // 断开的周次（导课进来的）在自定义档下说一句，免得用户以为被改了
-            Label {
-                Layout.columnSpan: 2
-                Layout.fillWidth: true
-                visible: editor.customRange && editor.originalWeeks.length > 0
-                         && !editor.rangeTouched
-                text: qsTr("原课表周次：%1（不动上面就会原样保留）")
-                          .arg(editor.originalWeeksLabel.length > 0
-                               ? editor.originalWeeksLabel
-                               : editor.originalWeeks.join("、"))
-                font.pixelSize: 11
-                color: "#90A4AE"
                 wrapMode: Text.WordWrap
             }
 
