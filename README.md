@@ -5,6 +5,9 @@
 **安卓安装包**：[最新版 APK](https://github.com/lit-01/Classschedule/releases/latest)
 （arm64，Android 8 以上；debug 签名，装的时候会提示「未知来源」）
 
+已经在真机上跑过一轮（装机、导课、长按加课 / 改课、按周次删除、读系统日历都对），
+不是只在 Windows 上看着像。
+
 ![主界面](shots/a-normal.png)
 
 ## 功能
@@ -119,6 +122,17 @@ cmake --build build-android
 产物在 `build-android/android-build/build/outputs/apk/`（debug 签名版可直接
 `adb install`；要分发就自己拿 keystore 签 release）。`build-android/` 已在
 `.gitignore` 里，不会进仓库。
+
+**2026-12-07 更新**：这一版在真机上装过、跑过一轮（装机、导课、长按加课 / 改课、
+按周次删除、读系统日历），功能都正常。两个踩过的坑记在这儿：
+
+- `stripDebugDebugSymbols` 会在那个 9 MB 的 `libCourseTable_arm64-v8a.so` 上卡死
+  （`llvm-strip` CPU 一直是 0）。在 `android-build/build.gradle` 的
+  `packagingOptions.jniLibs` 里加 `keepDebugSymbols += "**/*.so"` 就过去了，
+  代价是包大十几 MB。
+- 改完代码只想重出 APK 时不用整条 `androiddeployqt` 重跑（那个会重编、四五十分钟）：
+  先 `ninja libCourseTable_arm64-v8a.so`，把 `.so` 拷到
+  `android-build/libs/arm64-v8a/`，再 `./gradlew assembleDebug` —— 一分钟内完事。
 
 ## 目录
 
@@ -267,7 +281,6 @@ COURSETABLE_PDF_OUT=result.txt
 
 ## 还没做的
 
-- **Android 真机验证**。APK 已经能正常编出来（见上「Android 打包」），但读系统日历那段
-  只在 Windows 上跑过逻辑，没在真机上完整验证过；不同厂商日历的 `CalendarContract`
-  字段可能有差异。
 - Material 换肤、深色模式都没做。
+- 节次不能拉长：新建的课固定占一个大节（= 两小节）。
+- 星期不能改：排错天的课只能删了重加。
